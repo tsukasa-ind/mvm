@@ -3,6 +3,7 @@ import { open } from "@tauri-apps/plugin-dialog";
 import { useCallback, useEffect, useReducer, useRef, useState } from "react";
 import { DocumentToolbar } from "./components/DocumentToolbar";
 import { ErrorBoundary } from "./components/ErrorBoundary";
+import { FindBar } from "./components/FindBar";
 import { Sidebar } from "./components/Sidebar";
 import { TabBar } from "./components/TabBar";
 import { VIEWER_SCROLL_ID } from "./components/TocPanel";
@@ -27,6 +28,8 @@ export const App = () => {
   const [raw, setRaw] = useState(false);
   const [restored, setRestored] = useState(false);
   const [dragging, setDragging] = useState(false);
+  // 文書内検索。focusSeq は Ctrl+F のたびに増やし、開いたままでも入力欄へフォーカスを戻す
+  const [find, setFind] = useState({ open: false, focusSeq: 0, query: "" });
   // 起動処理やドロップの失敗を、表示領域の上に知らせる (描画中の例外は ErrorBoundary が扱う)
   const [appError, setAppError] = useState<string | null>(null);
   // 非同期のコールバックから、最新のアクティブなタブとタブ一覧を参照する
@@ -207,6 +210,14 @@ export const App = () => {
         toggleSidebar();
         return;
       }
+      if (!event.shiftKey && !event.altKey && event.key.toLowerCase() === "f") {
+        // WebView 組み込みの検索を出さないよう、モーダルの表示中も既定動作は止める
+        event.preventDefault();
+        // 拡大表示 (モーダル) の裏で検索バーを開かない
+        if (document.querySelector("[role=dialog]") !== null) return;
+        setFind((current) => ({ ...current, open: true, focusSeq: current.focusSeq + 1 }));
+        return;
+      }
       const { tabs, activeTabId } = stateRef.current;
       // Ctrl+Tab / Ctrl+PageDown で次のタブ、Ctrl+Shift+Tab / Ctrl+PageUp で前のタブ
       const step = event.key === "PageDown" || (event.key === "Tab" && !event.shiftKey) ? 1 : event.key === "PageUp" || (event.key === "Tab" && event.shiftKey) ? -1 : 0;
@@ -318,7 +329,18 @@ export const App = () => {
             </button>
           </div>
         )}
-        <main ref={scrollRef} id={VIEWER_SCROLL_ID} className="min-h-0 flex-1 overflow-y-auto">
+        {find.open && (
+          <FindBar
+            rootRef={scrollRef}
+            documentKey={`${tab.activeFileId ?? ""}:${raw}`}
+            query={find.query}
+            onQueryChange={(query) => setFind((current) => ({ ...current, query }))}
+            focusSeq={find.focusSeq}
+            unsupported={activeEntry?.status === "loadedBinary"}
+            onClose={() => setFind((current) => ({ ...current, open: false }))}
+          />
+        )}
+        <main ref={scrollRef} id={VIEWER_SCROLL_ID} tabIndex={-1} className="min-h-0 flex-1 overflow-y-auto outline-none">
           {/* xlsx の表示が高さいっぱいを使うため h-full に固定する。Markdown の内容の伸びは useScrollMemory が子要素で検知する */}
           <div ref={contentRef} className="h-full">
             <ErrorBoundary resetKey={tab.activeFileId ?? ""}>

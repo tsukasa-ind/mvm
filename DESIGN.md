@@ -184,6 +184,14 @@ Windows 向けビルドは WSL の UNC パス上で行うとコンパイルが�
 
 - 表示設定(文字サイズ4段階、本文幅の狭/広)は `localStorage` の `mvm.settings` に保存する。不正な保存値は項目ごとに既定値へ戻す。本文幅は `max-w-3xl` / `max-w-6xl` で、実際の幅はウィンドウ幅とサイドバー・目次の幅で制限される。
 - サイドバーはヘッダー左端の ☰ ボタンまたは `Ctrl+B`(macOS は `Cmd+B`)で表示/非表示を切り替える。開閉状態は `mvm.settings` の `sidebarOpen` に保存する。非表示の間もアンマウントせず `display: none` にし、検索語とツリーの折りたたみ状態を保つ。非表示中の `Ctrl+K` は表示に戻してから検索欄にフォーカスする。
+- 文書内検索(`Ctrl+F`、`FindBar.tsx`)は、`data-findable` を付けた領域(本文と frontmatter、Raw 表示)のテキストノードを連結して大文字小文字を区別せず検索する(`findText.ts` は DOM 非依存の純関数)。一致は `CSS.highlights` の `find-match` / `find-current` で塗り、DOM は書き換えない(Shiki・KaTeX・Mermaid の描画に影響しない)。
+  - ブロック要素の境界をまたぐ一致は返さず、`**bold**` のようなインライン要素をまたぐ一致は返す。`pre` の外では、ソース上の改行・タブを空白として照合する(折り返した段落を `foo bar` で見つけるため。1 文字ずつの置換で長さは変わらず、Range の位置は元のテキストノードで使える)。
+  - 対象外は、矩形を持たない要素、閉じた `<details>`(`<summary>` は除く)、KaTeX の `.katex-mathml`(MathML と HTML の二重出力)。閉じた `<details>` は、最近のエンジンでは中身が矩形を返す(`content-visibility: hidden`)ため、矩形とは別に `open` 属性で判定する。目次は `data-findable` の外なので数えない。
+  - 本文は非同期に描画され、保存でも再読み込みされるため、`MutationObserver`(子孫・文字・`open` 属性)で 150ms デバウンスして探し直す。クエリが空、または Excel のときは走査しない。スクロールは、検索語・文書の変更から 1.5 秒の間に最初に一致が見つかった検索での 1 回(先頭の一致。ファイル切替では本文の描画が検索より遅れるため、時間窓で待つ)と、一致の移動のときだけで、それ以外の再描画による探し直しでは動かさない。一致が 1 件でも移動操作でスクロールできるよう、移動時にその場でスクロールする。一致は 2000 件で打ち切る。
+  - 検索語は App が持ち、バーを閉じても残す(開き直すと全選択)。`Esc` は検索バーのコンテナで受け、↑↓ ボタンにフォーカスがあるときも閉じる。ZoomModal が `window` で `Esc` を受けるため伝播を止めて同時に閉じないようにし、`role=dialog` の表示中は `Ctrl+F` で開かない(WebView 組み込みの検索が出ないよう、既定動作は止める)。本文にフォーカスがあるときの `Esc` は未対応(サイドバー検索の `Esc` と区別できないため)。
+  - IME の変換確定の `Enter` では移動しない。WebKit(WKWebView、WebKitGTK)は `compositionend` を `keydown` より先に発火し、確定の `Enter` で `isComposing` が `false` になるため、`keyCode === 229` も見る。実機の WebKit では未確認で、Chromium で `keyCode` 229 の `Enter` を送って確認した。
+  - Excel(`loadedBinary`)は対象外で、検索バーに「Excel は対象外」と出す。`CSS.highlights` がない WebView(Safari 17.2 未満の WKWebView)では色が付かず、件数と移動だけが働く。
+  - 検証: `findText.test.ts`(10 ケース)。IPC をモックした一時ページを Chromium(headless)に載せ、CDP で `Ctrl+F`・入力・`Enter`・`Shift+Enter`・Raw 切替・`Esc` を確認した。WebKitGTK の実機(Tauri のウィンドウ)での目視は未実施。
 - スクロール位置はファイルごとに記憶し(`src/lib/scrollMemory.ts`)、ファイルを切り替えたときに復元する。位置はメモリ上のみで、再起動後は先頭から表示する。内容は非同期に描画され、画像や Mermaid の図で高さが後から変わるため、目標位置に届くまで内容のサイズ変化(`ResizeObserver`)のたびに再適用する。ユーザーの操作(ホイール、タッチ、キー、ポインタ)か 2 秒で打ち切る。復元中の `scroll` イベントは保存しない(内容の入れ替えで `scrollTop` が丸められた値を、新しいファイルの位置として上書きしないため)。
 - YAML frontmatter は先頭の `---` から次の `---` 行までを分離し、折りたたみ(`<details>`)で表示する。Markdown の変換対象には含めない。閉じ行がない場合は frontmatter として扱わない。
 - Raw 表示は元のテキストをそのまま表示する。文字サイズと本文幅の設定に連動する。
