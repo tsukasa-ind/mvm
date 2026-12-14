@@ -31,7 +31,7 @@ rustPlatform.buildRustPackage (finalAttrs: {
     inherit (finalAttrs) pname version src;
     inherit pnpm;
     fetcherVersion = 4;
-    hash = "sha256-+VR+O0kLQkaLLrnpFp3FY+7nWhTC0cjUVNPZXpetPlU=";
+    hash = "sha256-8ydUS/5UxEiDhCddDCuL+BUToEn7T8u6s+Y3+wZ19Sw=";
   };
 
   cargoRoot = "src-tauri";

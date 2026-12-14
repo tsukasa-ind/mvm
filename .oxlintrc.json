@@ -1,0 +1,15 @@
+{
+  "$schema": "./node_modules/oxlint/configuration_schema.json",
+  "plugins": ["react", "unicorn", "typescript", "oxc"],
+  "categories": { "correctness": "error" },
+  "rules": {
+    // 導入時点の既存コードで検出された規則。修正と切り離すため warn にしている
+    "react/no-did-update-set-state": "warn",
+    "react/set-state-in-effect": "warn",
+    "react/refs": "warn",
+    "react/use-memo": "warn",
+    "react-hooks/exhaustive-deps": "warn",
+    "no-control-regex": "warn"
+  },
+  "ignorePatterns": ["dist/**", "src-tauri/**"]
+}
