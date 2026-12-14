@@ -7,7 +7,7 @@ Tauri v2 で作ったスタンドアロンの Markdown ビューア。[k1LoW/mo]
 - GFM、シンタックスハイライト(Shiki)、数式(KaTeX)、GitHub Alerts、Mermaid
 - 保存時の自動再読み込み(エディタの rename 保存に対応)
 - ディレクトリ・glob の展開と、新規ファイルの自動追加(`-w`)
-- サイドバー(ツリー/フラット表示、`Ctrl+B` で表示/非表示)、目次、ファイル名・本文の検索(`Ctrl+K`)
+- サイドバー(ツリー/フラット表示、`Ctrl+B` で表示/非表示)、目次、ファイル名・本文の検索(`Ctrl+K`)、開いている文書内の検索(`Ctrl+F`)
 - 相対パス画像の表示、画像と図のクリックによる拡大
 - YAML frontmatter の折りたたみ、Raw 表示、Markdown / テキスト / HTML のコピー
 - 文字サイズ(4段階)と本文幅の切替、ダーク/ライトテーマ(システム設定に追従)
@@ -56,6 +56,7 @@ mvm 'docs/**/*.md'            # glob(シェルに展開させないよう引用�
 | `Ctrl+Tab` / `Ctrl+PageDown` | 次のタブ |
 | `Ctrl+Shift+Tab` / `Ctrl+PageUp` | 前のタブ |
 | `Ctrl+1` 〜 `Ctrl+9` | N 番目のタブ |
+| `Ctrl+F` | 開いている文書内の検索(Markdown と Raw 表示。Excel は対象外)。`Enter` / `Shift+Enter` で次/前の一致。検索バー内にフォーカスがあるとき `Esc` で閉じる。閉じても検索語は残る。拡大表示中は開かない |
 | `Esc` | 拡大表示を閉じる |
 
 macOS では `Ctrl` の代わりに `Cmd` を使える。

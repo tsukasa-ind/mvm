@@ -87,3 +87,13 @@
 .mermaid-diagram {
   cursor: zoom-in;
 }
+
+/* 文書内検索 (CSS Custom Highlight API)。ダークでも読めるよう、文字色も指定する */
+::highlight(find-match) {
+  background-color: #fde68a;
+  color: #1c1917;
+}
+::highlight(find-current) {
+  background-color: #f97316;
+  color: #fff;
+}
