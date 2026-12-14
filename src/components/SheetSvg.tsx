@@ -31,9 +31,26 @@ const Marker = ({ spec, reverse }: { spec: MarkerSpec; reverse: boolean }) => {
   const w = SIZE[end.w] ?? 3;
   const len = SIZE[end.len] ?? 3;
   const shape =
-    end.type === "oval" ? <ellipse cx="5" cy="5" rx="5" ry="5" fill={color} /> : end.type === "diamond" ? <polygon points="0,5 5,0 10,5 5,10" fill={color} /> : end.type === "arrow" ? <polyline points="0,0 10,5 0,10" fill="none" stroke={color} strokeWidth="1.6" /> : <polygon points="0,0 10,5 0,10" fill={color} />;
+    end.type === "oval" ? (
+      <ellipse cx="5" cy="5" rx="5" ry="5" fill={color} />
+    ) : end.type === "diamond" ? (
+      <polygon points="0,5 5,0 10,5 5,10" fill={color} />
+    ) : end.type === "arrow" ? (
+      <polyline points="0,0 10,5 0,10" fill="none" stroke={color} strokeWidth="1.6" />
+    ) : (
+      <polygon points="0,0 10,5 0,10" fill={color} />
+    );
   return (
-    <marker id={reverse ? `${spec.id}r` : spec.id} viewBox="0 0 10 10" refX={end.type === "oval" || end.type === "diamond" ? 5 : 10} refY="5" markerWidth={len} markerHeight={w} markerUnits="strokeWidth" orient={reverse ? "auto-start-reverse" : "auto"}>
+    <marker
+      id={reverse ? `${spec.id}r` : spec.id}
+      viewBox="0 0 10 10"
+      refX={end.type === "oval" || end.type === "diamond" ? 5 : 10}
+      refY="5"
+      markerWidth={len}
+      markerHeight={w}
+      markerUnits="strokeWidth"
+      orient={reverse ? "auto-start-reverse" : "auto"}
+    >
       {shape}
     </marker>
   );
@@ -43,7 +60,10 @@ const Marker = ({ spec, reverse }: { spec: MarkerSpec; reverse: boolean }) => {
 
 const center = (r: Rect) => ({ cx: r.x + r.w / 2, cy: r.y + r.h / 2 });
 const rotate = (rot: number, r: Rect) => (rot ? `rotate(${rot} ${center(r).cx} ${center(r).cy})` : undefined);
-const flip = (flipH: boolean, flipV: boolean, r: Rect) => (flipH || flipV ? `translate(${center(r).cx} ${center(r).cy}) scale(${flipH ? -1 : 1} ${flipV ? -1 : 1}) translate(${-center(r).cx} ${-center(r).cy})` : undefined);
+const flip = (flipH: boolean, flipV: boolean, r: Rect) =>
+  flipH || flipV
+    ? `translate(${center(r).cx} ${center(r).cy}) scale(${flipH ? -1 : 1} ${flipV ? -1 : 1}) translate(${-center(r).cx} ${-center(r).cy})`
+    : undefined;
 
 // ---- テキスト --------------------------------------------------------------
 
@@ -72,7 +92,17 @@ const TextBox = ({ body, rect }: { body: TextBody; rect: Rect }) => (
             r.lineBreak ? (
               <br key={j} />
             ) : (
-              <span key={j} style={{ fontSize: r.sizePx, fontWeight: r.bold ? 700 : 400, fontStyle: r.italic ? "italic" : "normal", textDecoration: [r.underline && "underline", r.strike && "line-through"].filter(Boolean).join(" ") || undefined, color: r.color, fontFamily: r.font }}>
+              <span
+                key={j}
+                style={{
+                  fontSize: r.sizePx,
+                  fontWeight: r.bold ? 700 : 400,
+                  fontStyle: r.italic ? "italic" : "normal",
+                  textDecoration: [r.underline && "underline", r.strike && "line-through"].filter(Boolean).join(" ") || undefined,
+                  color: r.color,
+                  fontFamily: r.font,
+                }}
+              >
                 {r.text}
               </span>
             ),
@@ -165,7 +195,15 @@ const renderNodes = (nodes: DrawNode[], ctx: Ctx): ReactNode[] =>
 // ---- セル ------------------------------------------------------------------
 
 const EDGE_WIDTH: Record<string, number> = { hair: 0.5, thin: 1, medium: 2, thick: 3, double: 2 };
-const EDGE_DASH: Record<string, string> = { dashed: "4 2", mediumDashed: "5 3", dotted: "1 2", dashDot: "4 2 1 2", mediumDashDot: "5 3 1 3", dashDotDot: "4 2 1 2 1 2", hair: "1 1" };
+const EDGE_DASH: Record<string, string> = {
+  dashed: "4 2",
+  mediumDashed: "5 3",
+  dotted: "1 2",
+  dashDot: "4 2 1 2",
+  mediumDashDot: "5 3 1 3",
+  dashDotDot: "4 2 1 2 1 2",
+  hair: "1 1",
+};
 
 const CellLayer = ({ sheet, styles }: { sheet: SheetModel; styles: Styles }) => {
   const { colX, rowY } = sheet;
@@ -191,10 +229,27 @@ const CellLayer = ({ sheet, styles }: { sheet: SheetModel; styles: Styles }) => 
     const h = rowAt(merge ? merge.r2 + 1 : cell.r + 1) - y;
     if (w <= 0 || h <= 0) return;
     if (style.fill) fills.push(<rect key={i} x={x} y={y} width={w} height={h} fill={style.fill} />);
-    const sides: [string, number, number, number, number][] = [["left", x, y, x, y + h], ["right", x + w, y, x + w, y + h], ["top", x, y, x + w, y], ["bottom", x, y + h, x + w, y + h]];
+    const sides: [string, number, number, number, number][] = [
+      ["left", x, y, x, y + h],
+      ["right", x + w, y, x + w, y + h],
+      ["top", x, y, x + w, y],
+      ["bottom", x, y + h, x + w, y + h],
+    ];
     for (const [side, x1, y1, x2, y2] of sides) {
       const e = style.border[side as "left"];
-      if (e) borders.push(<line key={`${i}${side}`} x1={x1} y1={y1} x2={x2} y2={y2} stroke={e.color} strokeWidth={EDGE_WIDTH[e.style] ?? 1} strokeDasharray={EDGE_DASH[e.style]} />);
+      if (e)
+        borders.push(
+          <line
+            key={`${i}${side}`}
+            x1={x1}
+            y1={y1}
+            x2={x2}
+            y2={y2}
+            stroke={e.color}
+            strokeWidth={EDGE_WIDTH[e.style] ?? 1}
+            strokeDasharray={EDGE_DASH[e.style]}
+          />,
+        );
     }
     if (cell.text === null || isCovered(cell.r, cell.c)) return;
     const align = style.horizontal && style.horizontal !== "general" ? style.horizontal : cell.isNumber ? "right" : "left";
@@ -263,7 +318,14 @@ export const SheetSvg = memo(({ sheet, styles, scale }: Props) => {
     return { markers, gradients, nodes };
   }, [sheet]);
   return (
-    <svg width={sheet.width * scale} height={sheet.height * scale} viewBox={`0 0 ${sheet.width} ${sheet.height}`} style={{ background: "white", display: "block" }} role="img" aria-label={sheet.name}>
+    <svg
+      width={sheet.width * scale}
+      height={sheet.height * scale}
+      viewBox={`0 0 ${sheet.width} ${sheet.height}`}
+      style={{ background: "white", display: "block" }}
+      role="img"
+      aria-label={sheet.name}
+    >
       <defs>
         {[...markers.values()].map((m) => (
           <g key={m.id}>

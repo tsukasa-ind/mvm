@@ -29,7 +29,8 @@ export const ZoomModal = ({ children, label, onClose }: Props) => {
 
   useEffect(() => () => clearTimeout(closeTimer.current), []);
 
-  const isBackdrop = (target: EventTarget) => target instanceof Node && !(panelRef.current?.contains(target) ?? false) && !(toolbarRef.current?.contains(target) ?? false);
+  const isBackdrop = (target: EventTarget) =>
+    target instanceof Node && !(panelRef.current?.contains(target) ?? false) && !(toolbarRef.current?.contains(target) ?? false);
 
   // パン操作のライブラリより先に記録するため capture で受ける
   const onPointerDownCapture = (event: PointerEvent<HTMLDivElement>) => {
@@ -45,7 +46,14 @@ export const ZoomModal = ({ children, label, onClose }: Props) => {
   };
 
   return (
-    <div role="dialog" aria-modal="true" aria-label={label} className="fixed inset-0 z-50 bg-black/80" onPointerDownCapture={onPointerDownCapture} onClick={onClick}>
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label={label}
+      className="fixed inset-0 z-50 bg-black/80"
+      onPointerDownCapture={onPointerDownCapture}
+      onClick={onClick}
+    >
       <TransformWrapper minScale={0.2} maxScale={20} centerOnInit doubleClick={{ mode: "reset" }}>
         {({ zoomIn, zoomOut, resetTransform }) => (
           <>
@@ -56,7 +64,13 @@ export const ZoomModal = ({ children, label, onClose }: Props) => {
                 { text: "リセット", action: () => resetTransform(), label: "表示をリセット" },
                 { text: "×", action: onClose, label: "閉じる" },
               ].map((button) => (
-                <button key={button.label} type="button" aria-label={button.label} onClick={button.action} className="rounded bg-neutral-800 px-3 py-1.5 text-neutral-100 hover:bg-neutral-700">
+                <button
+                  key={button.label}
+                  type="button"
+                  aria-label={button.label}
+                  onClick={button.action}
+                  className="rounded bg-neutral-800 px-3 py-1.5 text-neutral-100 hover:bg-neutral-700"
+                >
                   {button.text}
                 </button>
               ))}

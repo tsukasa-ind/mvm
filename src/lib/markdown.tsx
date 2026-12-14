@@ -43,7 +43,12 @@ type LocalImageState = { kind: "pending" } | { kind: "ready"; src: string } | { 
 const MissingImage = ({ reference, alt }: { reference: string; alt: string }) => {
   const text = alt === "" ? reference : alt;
   return (
-    <span role="img" aria-label={text} title={`画像を表示できません: ${reference}`} className="inline-block rounded border border-dashed border-neutral-400 px-2 py-0.5 text-sm text-neutral-500 dark:border-neutral-600">
+    <span
+      role="img"
+      aria-label={text}
+      title={`画像を表示できません: ${reference}`}
+      className="inline-block rounded border border-dashed border-neutral-400 px-2 py-0.5 text-sm text-neutral-500 dark:border-neutral-600"
+    >
       {text}
     </span>
   );

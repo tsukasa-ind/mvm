@@ -1,15 +1,22 @@
 export type Rect = { x: number; y: number; w: number; h: number };
 
-export type Fill =
-  | { kind: "none" }
-  | { kind: "solid"; color: string }
-  | { kind: "gradient"; stops: { pos: number; color: string }[]; angle: number };
+export type Fill = { kind: "none" } | { kind: "solid"; color: string } | { kind: "gradient"; stops: { pos: number; color: string }[]; angle: number };
 
 export type LineEnd = { type: string; w: string; len: string };
 
 export type Stroke = { color: string; width: number; dash: number[] | null; head: LineEnd | null; tail: LineEnd | null };
 
-export type TextRun = { text: string; lineBreak: boolean; sizePx: number; bold: boolean; italic: boolean; underline: boolean; strike: boolean; color: string; font: string };
+export type TextRun = {
+  text: string;
+  lineBreak: boolean;
+  sizePx: number;
+  bold: boolean;
+  italic: boolean;
+  underline: boolean;
+  strike: boolean;
+  color: string;
+  font: string;
+};
 export type Paragraph = { align: "left" | "center" | "right" | "justify"; runs: TextRun[]; sizePx: number };
 export type TextBody = {
   paragraphs: Paragraph[];

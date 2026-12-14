@@ -224,14 +224,14 @@ describe("formatNumber: 日付と時刻", () => {
 
 describe("formatNumber: 未対応の書式でも例外を出さない", () => {
   it.each([
-    "[DBNum1][$-411]ggge\"年\"",
+    '[DBNum1][$-411]ggge"年"',
     "0;0;0;0;0",
     "[>",
-    "\"unterminated",
+    '"unterminated',
     "#,##0.00_);[Red](#,##0.00)",
     "??????/??????",
     "0E+",
-    "[=1]\"one\"",
+    '[=1]"one"',
     "\\",
     "*",
     "_",

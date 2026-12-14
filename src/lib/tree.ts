@@ -1,8 +1,6 @@
 import type { FileId, OpenedFile } from "../domain/types";
 
-export type TreeNode =
-  | { kind: "dir"; name: string; path: string; children: TreeNode[] }
-  | { kind: "file"; id: FileId; name: string };
+export type TreeNode = { kind: "dir"; name: string; path: string; children: TreeNode[] } | { kind: "file"; id: FileId; name: string };
 
 type MutableDir = { name: string; path: string; dirs: Map<string, MutableDir>; files: OpenedFile[] };
 
@@ -36,9 +34,7 @@ const toNodes = (dir: MutableDir): TreeNode[] => {
       }
       return { kind: "dir", name, path: node.path, children: toNodes(node) };
     });
-  const files = [...dir.files]
-    .sort((a, b) => a.name.localeCompare(b.name))
-    .map((file): TreeNode => ({ kind: "file", id: file.id, name: file.name }));
+  const files = [...dir.files].sort((a, b) => a.name.localeCompare(b.name)).map((file): TreeNode => ({ kind: "file", id: file.id, name: file.name }));
   return [...dirs, ...files];
 };
 

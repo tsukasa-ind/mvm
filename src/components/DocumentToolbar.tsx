@@ -67,7 +67,13 @@ export const DocumentToolbar = ({ settings, onChangeSettings, raw, onToggleRaw, 
       >
         幅: {settings.width === "wide" ? "広" : "狭"}
       </button>
-      <button type="button" className={`${buttonClass} ${raw ? "bg-neutral-200 dark:bg-neutral-800" : ""}`} aria-pressed={raw} disabled={!hasDocument} onClick={onToggleRaw}>
+      <button
+        type="button"
+        className={`${buttonClass} ${raw ? "bg-neutral-200 dark:bg-neutral-800" : ""}`}
+        aria-pressed={raw}
+        disabled={!hasDocument}
+        onClick={onToggleRaw}
+      >
         Raw
       </button>
       <details ref={menuRef} className="relative">
@@ -76,10 +82,20 @@ export const DocumentToolbar = ({ settings, onChangeSettings, raw, onToggleRaw, 
           <button type="button" className="px-3 py-1.5 text-left hover:bg-neutral-100 dark:hover:bg-neutral-800" onClick={() => void copy("markdown")}>
             Markdown
           </button>
-          <button type="button" className="px-3 py-1.5 text-left hover:bg-neutral-100 disabled:opacity-40 dark:hover:bg-neutral-800" disabled={raw} onClick={() => void copy("text")}>
+          <button
+            type="button"
+            className="px-3 py-1.5 text-left hover:bg-neutral-100 disabled:opacity-40 dark:hover:bg-neutral-800"
+            disabled={raw}
+            onClick={() => void copy("text")}
+          >
             テキスト
           </button>
-          <button type="button" className="px-3 py-1.5 text-left hover:bg-neutral-100 disabled:opacity-40 dark:hover:bg-neutral-800" disabled={raw} onClick={() => void copy("html")}>
+          <button
+            type="button"
+            className="px-3 py-1.5 text-left hover:bg-neutral-100 disabled:opacity-40 dark:hover:bg-neutral-800"
+            disabled={raw}
+            onClick={() => void copy("html")}
+          >
             HTML
           </button>
         </div>

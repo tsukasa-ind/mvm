@@ -47,7 +47,16 @@ export const toCss = (c: Color): string => (c.a >= 1 ? `rgb(${c.r} ${c.g} ${c.b}
 
 const SCHEME_ALIAS: Record<string, string> = { tx1: "dk1", tx2: "dk2", bg1: "lt1", bg2: "lt2" };
 const SYS: Record<string, string> = { windowText: "000000", window: "FFFFFF" };
-const PRESET: Record<string, string> = { black: "000000", white: "FFFFFF", red: "FF0000", green: "008000", blue: "0000FF", yellow: "FFFF00", gray: "808080", grey: "808080" };
+const PRESET: Record<string, string> = {
+  black: "000000",
+  white: "FFFFFF",
+  red: "FF0000",
+  green: "008000",
+  blue: "0000FF",
+  yellow: "FFFF00",
+  gray: "808080",
+  grey: "808080",
+};
 
 /**
  * DrawingML の色要素 (srgbClr / schemeClr / sysClr / prstClr) を解決する。
@@ -116,7 +125,32 @@ export const resolveSolidFill = (fill: Element | null, theme: ThemeColors, phClr
 
 // SpreadsheetML の theme 番号 (0=lt1, 1=dk1, 2=lt2, 3=dk2, 4-9=accent1-6, 10=hlink, 11=folHlink)
 const THEME_INDEX = ["lt1", "dk1", "lt2", "dk2", "accent1", "accent2", "accent3", "accent4", "accent5", "accent6", "hlink", "folHlink"];
-const INDEXED = ["000000", "FFFFFF", "FF0000", "00FF00", "0000FF", "FFFF00", "FF00FF", "00FFFF", "000000", "FFFFFF", "FF0000", "00FF00", "0000FF", "FFFF00", "FF00FF", "00FFFF", "800000", "008000", "000080", "808000", "800080", "008080", "C0C0C0", "808080"];
+const INDEXED = [
+  "000000",
+  "FFFFFF",
+  "FF0000",
+  "00FF00",
+  "0000FF",
+  "FFFF00",
+  "FF00FF",
+  "00FFFF",
+  "000000",
+  "FFFFFF",
+  "FF0000",
+  "00FF00",
+  "0000FF",
+  "FFFF00",
+  "FF00FF",
+  "00FFFF",
+  "800000",
+  "008000",
+  "000080",
+  "808000",
+  "800080",
+  "008080",
+  "C0C0C0",
+  "808080",
+];
 
 /** スタイル (styles.xml) の色要素 (`<color rgb|theme|indexed tint>`) を CSS 色にする。 */
 export const resolveStyleColor = (el: Element | null, theme: ThemeColors): string | null => {

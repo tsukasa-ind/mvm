@@ -32,13 +32,14 @@ export const parseSharedStrings = (xml: string | null): string[] => {
   return kids(parseXml(xml), "si").map((si) => {
     const direct = kid(si, "t");
     if (direct) return text(direct);
-    return kids(si, "r").map((r) => text(kid(r, "t"))).join("");
+    return kids(si, "r")
+      .map((r) => text(kid(r, "t")))
+      .join("");
   });
 };
 
 /** 既定フォントの最大桁幅 (px)。列幅 (文字数) をピクセルに換算する係数。 */
-export const maxDigitWidth = (font: { name: string; size: number }): number =>
-  /calibri|arial|verdana|tahoma|segoe|helvetica|times/i.test(font.name) ? 7 : 8;
+export const maxDigitWidth = (font: { name: string; size: number }): number => (/calibri|arial|verdana|tahoma|segoe|helvetica|times/i.test(font.name) ? 7 : 8);
 
 export const parseSheet = (xml: string, styles: Styles, sst: string[], mdw: number): ParsedSheet => {
   const root = parseXml(xml);
@@ -76,7 +77,14 @@ export const parseSheet = (xml: string, styles: Styles, sst: string[], mdw: numb
       const v = text(kid(c, "v"));
       let display: string | null = null;
       if (type === "s") display = formatText(sst[Number(v)] ?? "", style?.numFmt);
-      else if (type === "inlineStr") display = formatText(text(kid(kid(c, "is"), "t")) || kids(kid(c, "is"), "r").map((r) => text(kid(r, "t"))).join(""), style?.numFmt);
+      else if (type === "inlineStr")
+        display = formatText(
+          text(kid(kid(c, "is"), "t")) ||
+            kids(kid(c, "is"), "r")
+              .map((r) => text(kid(r, "t")))
+              .join(""),
+          style?.numFmt,
+        );
       else if (type === "str") display = formatText(v, style?.numFmt);
       else if (type === "e" || type === "d") display = v;
       else if (type === "b") display = v === "1" ? "TRUE" : "FALSE";

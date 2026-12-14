@@ -56,16 +56,36 @@
 .prose .markdown-alert .octicon {
   fill: currentColor;
 }
-.markdown-alert-note { --alert-color: #0969da; }
-.markdown-alert-tip { --alert-color: #1a7f37; }
-.markdown-alert-important { --alert-color: #8250df; }
-.markdown-alert-warning { --alert-color: #9a6700; }
-.markdown-alert-caution { --alert-color: #cf222e; }
-.dark .markdown-alert-note { --alert-color: #4493f8; }
-.dark .markdown-alert-tip { --alert-color: #3fb950; }
-.dark .markdown-alert-important { --alert-color: #ab7df8; }
-.dark .markdown-alert-warning { --alert-color: #d29922; }
-.dark .markdown-alert-caution { --alert-color: #f85149; }
+.markdown-alert-note {
+  --alert-color: #0969da;
+}
+.markdown-alert-tip {
+  --alert-color: #1a7f37;
+}
+.markdown-alert-important {
+  --alert-color: #8250df;
+}
+.markdown-alert-warning {
+  --alert-color: #9a6700;
+}
+.markdown-alert-caution {
+  --alert-color: #cf222e;
+}
+.dark .markdown-alert-note {
+  --alert-color: #4493f8;
+}
+.dark .markdown-alert-tip {
+  --alert-color: #3fb950;
+}
+.dark .markdown-alert-important {
+  --alert-color: #ab7df8;
+}
+.dark .markdown-alert-warning {
+  --alert-color: #d29922;
+}
+.dark .markdown-alert-caution {
+  --alert-color: #f85149;
+}
 .prose .markdown-alert p {
   margin-top: 0.25rem;
   margin-bottom: 0.25rem;

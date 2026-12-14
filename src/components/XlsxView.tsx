@@ -76,11 +76,21 @@ export const XlsxView = ({ bytes }: Props) => {
   return (
     <div className="flex h-full min-h-0 flex-col">
       <div className="flex shrink-0 items-center gap-2 border-b border-neutral-200 px-3 py-1 text-sm dark:border-neutral-800">
-        <button type="button" onClick={() => setScale((s) => clampScale(s / 1.2))} className="rounded px-2 py-0.5 hover:bg-neutral-200 dark:hover:bg-neutral-800" aria-label="縮小">
+        <button
+          type="button"
+          onClick={() => setScale((s) => clampScale(s / 1.2))}
+          className="rounded px-2 py-0.5 hover:bg-neutral-200 dark:hover:bg-neutral-800"
+          aria-label="縮小"
+        >
           −
         </button>
         <span className="w-12 text-center tabular-nums text-neutral-500">{Math.round(scale * 100)}%</span>
-        <button type="button" onClick={() => setScale((s) => clampScale(s * 1.2))} className="rounded px-2 py-0.5 hover:bg-neutral-200 dark:hover:bg-neutral-800" aria-label="拡大">
+        <button
+          type="button"
+          onClick={() => setScale((s) => clampScale(s * 1.2))}
+          className="rounded px-2 py-0.5 hover:bg-neutral-200 dark:hover:bg-neutral-800"
+          aria-label="拡大"
+        >
           ＋
         </button>
         <button type="button" onClick={fit} className="rounded px-2 py-0.5 hover:bg-neutral-200 dark:hover:bg-neutral-800">
@@ -92,7 +102,9 @@ export const XlsxView = ({ bytes }: Props) => {
         {sheet?.truncated && (
           <span className="ml-2 text-xs text-amber-600 dark:text-amber-400">{`大きすぎるため、先頭の ${sheet.truncated.rows.toLocaleString()} 行 × ${sheet.truncated.cols.toLocaleString()} 列だけ表示しています`}</span>
         )}
-        {unsupported.length > 0 && <span className="ml-2 text-xs text-amber-600 dark:text-amber-400">{`未対応: ${unsupported.map(([k, v]) => `${k} ${v}`).join(", ")}`}</span>}
+        {unsupported.length > 0 && (
+          <span className="ml-2 text-xs text-amber-600 dark:text-amber-400">{`未対応: ${unsupported.map(([k, v]) => `${k} ${v}`).join(", ")}`}</span>
+        )}
         <span className="ml-auto text-xs text-neutral-500">Ctrl+ホイールで拡大縮小、ドラッグで移動</span>
       </div>
       <div
@@ -113,9 +125,17 @@ export const XlsxView = ({ bytes }: Props) => {
           drag.current = null;
         }}
       >
-        {sheetResult?.error ? <p className="p-8 text-red-600 dark:text-red-400">{`シートを読み込めません: ${sheetResult.error}`}</p> : sheet && <SheetSvg sheet={sheet} styles={workbook.styles} scale={scale} />}
+        {sheetResult?.error ? (
+          <p className="p-8 text-red-600 dark:text-red-400">{`シートを読み込めません: ${sheetResult.error}`}</p>
+        ) : (
+          sheet && <SheetSvg sheet={sheet} styles={workbook.styles} scale={scale} />
+        )}
       </div>
-      <div role="tablist" aria-label="シート" className="flex shrink-0 gap-1 overflow-x-auto border-t border-neutral-200 bg-neutral-50 px-2 py-1 text-sm dark:border-neutral-800 dark:bg-neutral-900">
+      <div
+        role="tablist"
+        aria-label="シート"
+        className="flex shrink-0 gap-1 overflow-x-auto border-t border-neutral-200 bg-neutral-50 px-2 py-1 text-sm dark:border-neutral-800 dark:bg-neutral-900"
+      >
         {workbook.sheets.map((s, i) =>
           s.hidden ? null : (
             <button

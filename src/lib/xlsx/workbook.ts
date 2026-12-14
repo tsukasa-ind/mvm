@@ -15,7 +15,15 @@ export type Workbook = {
 };
 
 const decoder = new TextDecoder("utf-8");
-const MIME: Record<string, string> = { png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", gif: "image/gif", svg: "image/svg+xml", bmp: "image/bmp", webp: "image/webp" };
+const MIME: Record<string, string> = {
+  png: "image/png",
+  jpg: "image/jpeg",
+  jpeg: "image/jpeg",
+  gif: "image/gif",
+  svg: "image/svg+xml",
+  bmp: "image/bmp",
+  webp: "image/webp",
+};
 
 const toBase64 = (bytes: Uint8Array): string => {
   let binary = "";

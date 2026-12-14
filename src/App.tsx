@@ -220,7 +220,8 @@ export const App = () => {
       }
       const { tabs, activeTabId } = stateRef.current;
       // Ctrl+Tab / Ctrl+PageDown で次のタブ、Ctrl+Shift+Tab / Ctrl+PageUp で前のタブ
-      const step = event.key === "PageDown" || (event.key === "Tab" && !event.shiftKey) ? 1 : event.key === "PageUp" || (event.key === "Tab" && event.shiftKey) ? -1 : 0;
+      const step =
+        event.key === "PageDown" || (event.key === "Tab" && !event.shiftKey) ? 1 : event.key === "PageUp" || (event.key === "Tab" && event.shiftKey) ? -1 : 0;
       if (step !== 0 && tabs.length > 1) {
         event.preventDefault();
         const index = tabs.findIndex((candidate) => candidate.id === activeTabId);
@@ -288,7 +289,12 @@ export const App = () => {
         onRequestOpen={showSidebar}
       />
       <div className="flex min-w-0 flex-1 flex-col">
-        <TabBar tabs={state.tabs} activeTabId={state.activeTabId} onSelect={(id) => dispatch({ type: "tabSelected", id })} onClose={(id) => void removeTab(id)} />
+        <TabBar
+          tabs={state.tabs}
+          activeTabId={state.activeTabId}
+          onSelect={(id) => dispatch({ type: "tabSelected", id })}
+          onClose={(id) => void removeTab(id)}
+        />
         <header className="flex items-center justify-between border-b border-neutral-200 px-4 py-2 text-sm dark:border-neutral-800">
           <div className="mr-4 flex min-w-0 items-center gap-2">
             <button
@@ -322,9 +328,17 @@ export const App = () => {
           </div>
         </header>
         {appError !== null && (
-          <div role="alert" className="flex items-start gap-2 border-b border-red-200 bg-red-50 px-4 py-2 text-sm text-red-700 dark:border-red-900 dark:bg-red-950 dark:text-red-300">
+          <div
+            role="alert"
+            className="flex items-start gap-2 border-b border-red-200 bg-red-50 px-4 py-2 text-sm text-red-700 dark:border-red-900 dark:bg-red-950 dark:text-red-300"
+          >
             <p className="min-w-0 flex-1 whitespace-pre-wrap break-words">{appError}</p>
-            <button type="button" onClick={() => setAppError(null)} aria-label="エラー表示を閉じる" className="shrink-0 rounded px-2 hover:bg-red-100 dark:hover:bg-red-900">
+            <button
+              type="button"
+              onClick={() => setAppError(null)}
+              aria-label="エラー表示を閉じる"
+              className="shrink-0 rounded px-2 hover:bg-red-100 dark:hover:bg-red-900"
+            >
               ×
             </button>
           </div>

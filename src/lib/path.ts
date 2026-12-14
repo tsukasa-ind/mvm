@@ -4,8 +4,7 @@ export const dirname = (path: string): string => {
 };
 
 /** `scheme:` 付き、`//` 始まり、`#` 始まり、絶対パスのいずれでもない参照 */
-export const isRelativeReference = (reference: string): boolean =>
-  !/^([a-zA-Z][a-zA-Z0-9+.-]*:|\/|#|\\)/.test(reference);
+export const isRelativeReference = (reference: string): boolean => !/^([a-zA-Z][a-zA-Z0-9+.-]*:|\/|#|\\)/.test(reference);
 
 export const splitFragment = (reference: string): { path: string; fragment: string } => {
   const index = reference.indexOf("#");
