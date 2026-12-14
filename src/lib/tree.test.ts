@@ -33,7 +33,10 @@ describe("buildTree", () => {
   });
 
   it("Windows 形式のパスを扱う", () => {
-    const tree = buildTree([{ id: "1" as FileId, path: "C:\\d\\a.md", name: "a.md" }, { id: "2" as FileId, path: "C:\\d\\s\\b.md", name: "b.md" }]);
+    const tree = buildTree([
+      { id: "1" as FileId, path: "C:\\d\\a.md", name: "a.md" },
+      { id: "2" as FileId, path: "C:\\d\\s\\b.md", name: "b.md" },
+    ]);
     expect(tree.map((node) => node.name)).toEqual(["s", "a.md"]);
   });
 });

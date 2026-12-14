@@ -1,17 +1,60 @@
 /** 組み込みの数値書式 (numFmtId)。ロケール依存の ID は日本語環境 (ja-JP) の値 */
 const BUILTIN: Record<number, string> = {
-  0: "General", 1: "0", 2: "0.00", 3: "#,##0", 4: "#,##0.00",
-  5: '"¥"#,##0;"¥"\\-#,##0', 6: '"¥"#,##0;[Red]"¥"\\-#,##0', 7: '"¥"#,##0.00;"¥"\\-#,##0.00', 8: '"¥"#,##0.00;[Red]"¥"\\-#,##0.00',
-  9: "0%", 10: "0.00%", 11: "0.00E+00", 12: "# ?/?", 13: "# ??/??",
-  14: "yyyy/m/d", 15: "d-mmm-yy", 16: "d-mmm", 17: "mmm-yy", 18: "h:mm AM/PM", 19: "h:mm:ss AM/PM", 20: "h:mm", 21: "h:mm:ss", 22: "yyyy/m/d h:mm",
-  27: '[$-411]ge.m.d', 28: '[$-411]ggge"年"m"月"d"日"', 29: '[$-411]ggge"年"m"月"d"日"', 30: "m/d/yy", 31: 'yyyy"年"m"月"d"日"',
-  32: 'h"時"mm"分"', 33: 'h"時"mm"分"ss"秒"', 34: 'yyyy"年"m"月"', 35: 'm"月"d"日"', 36: '[$-411]ge.m.d',
-  37: "#,##0;-#,##0", 38: "#,##0;[Red]-#,##0", 39: "#,##0.00;-#,##0.00", 40: "#,##0.00;[Red]-#,##0.00",
-  41: '_ * #,##0_ ;_ * \\-#,##0_ ;_ * "-"_ ;_ @_ ', 42: '_ "¥"* #,##0_ ;_ "¥"* \\-#,##0_ ;_ "¥"* "-"_ ;_ @_ ',
-  43: '_ * #,##0.00_ ;_ * \\-#,##0.00_ ;_ * "-"??_ ;_ @_ ', 44: '_ "¥"* #,##0.00_ ;_ "¥"* \\-#,##0.00_ ;_ "¥"* "-"??_ ;_ @_ ',
-  45: "mm:ss", 46: "[h]:mm:ss", 47: "mm:ss.0", 48: "##0.0E+0", 49: "@",
-  50: '[$-411]ge.m.d', 51: '[$-411]ggge"年"m"月"d"日"', 52: 'yyyy"年"m"月"', 53: 'm"月"d"日"', 54: '[$-411]ggge"年"m"月"d"日"',
-  55: 'yyyy"年"m"月"', 56: 'm"月"d"日"', 57: '[$-411]ge.m.d', 58: '[$-411]ggge"年"m"月"d"日"',
+  0: "General",
+  1: "0",
+  2: "0.00",
+  3: "#,##0",
+  4: "#,##0.00",
+  5: '"¥"#,##0;"¥"\\-#,##0',
+  6: '"¥"#,##0;[Red]"¥"\\-#,##0',
+  7: '"¥"#,##0.00;"¥"\\-#,##0.00',
+  8: '"¥"#,##0.00;[Red]"¥"\\-#,##0.00',
+  9: "0%",
+  10: "0.00%",
+  11: "0.00E+00",
+  12: "# ?/?",
+  13: "# ??/??",
+  14: "yyyy/m/d",
+  15: "d-mmm-yy",
+  16: "d-mmm",
+  17: "mmm-yy",
+  18: "h:mm AM/PM",
+  19: "h:mm:ss AM/PM",
+  20: "h:mm",
+  21: "h:mm:ss",
+  22: "yyyy/m/d h:mm",
+  27: "[$-411]ge.m.d",
+  28: '[$-411]ggge"年"m"月"d"日"',
+  29: '[$-411]ggge"年"m"月"d"日"',
+  30: "m/d/yy",
+  31: 'yyyy"年"m"月"d"日"',
+  32: 'h"時"mm"分"',
+  33: 'h"時"mm"分"ss"秒"',
+  34: 'yyyy"年"m"月"',
+  35: 'm"月"d"日"',
+  36: "[$-411]ge.m.d",
+  37: "#,##0;-#,##0",
+  38: "#,##0;[Red]-#,##0",
+  39: "#,##0.00;-#,##0.00",
+  40: "#,##0.00;[Red]-#,##0.00",
+  41: '_ * #,##0_ ;_ * \\-#,##0_ ;_ * "-"_ ;_ @_ ',
+  42: '_ "¥"* #,##0_ ;_ "¥"* \\-#,##0_ ;_ "¥"* "-"_ ;_ @_ ',
+  43: '_ * #,##0.00_ ;_ * \\-#,##0.00_ ;_ * "-"??_ ;_ @_ ',
+  44: '_ "¥"* #,##0.00_ ;_ "¥"* \\-#,##0.00_ ;_ "¥"* "-"??_ ;_ @_ ',
+  45: "mm:ss",
+  46: "[h]:mm:ss",
+  47: "mm:ss.0",
+  48: "##0.0E+0",
+  49: "@",
+  50: "[$-411]ge.m.d",
+  51: '[$-411]ggge"年"m"月"d"日"',
+  52: 'yyyy"年"m"月"',
+  53: 'm"月"d"日"',
+  54: '[$-411]ggge"年"m"月"d"日"',
+  55: 'yyyy"年"m"月"',
+  56: 'm"月"d"日"',
+  57: "[$-411]ge.m.d",
+  58: '[$-411]ggge"年"m"月"d"日"',
 };
 
 export const builtinFormat = (id: number): string | undefined => BUILTIN[id];
@@ -57,8 +100,7 @@ const literal = (s: string, at?: string): string =>
 const hasAt = (section: string): boolean => mask(section).includes("@");
 
 /** 色・条件・[DBNum1] などの未対応の角括弧を除く。経過時間 ([h] [m] [s]) と [$…] は残す。 */
-const cleanSection = (s: string): string =>
-  s.replace(/"[^"]*"?|\\.|\[(?!\$|[hms]+\])[^\]]*\]/gi, (m) => (m[0] === '"' || m[0] === "\\" ? m : ""));
+const cleanSection = (s: string): string => s.replace(/"[^"]*"?|\\.|\[(?!\$|[hms]+\])[^\]]*\]/gi, (m) => (m[0] === '"' || m[0] === "\\" ? m : ""));
 
 type Cond = { op: string; n: number };
 
@@ -95,7 +137,10 @@ const pickSection = (value: number, code: string): { section: string; value: num
 };
 
 const isDateCode = (section: string): boolean => {
-  const bare = mask(section).replace(/\u0001/g, "").replace(/general/gi, "").replace(/\[(h+|m+|s+)\]/gi, "$1");
+  const bare = mask(section)
+    .replace(/\u0001/g, "")
+    .replace(/general/gi, "")
+    .replace(/\[(h+|m+|s+)\]/gi, "$1");
   return /[ymdhsge]|AM\/PM|A\/P|aaa/i.test(bare) && !/[#0?]/.test(bare.replace(/s\]?\.0+/gi, "s"));
 };
 
@@ -145,15 +190,35 @@ const formatDate = (serial: number, section: string): string => {
   let out = "";
   let prevH = false;
   let prevS = false;
-  for (let i = 0; i < src.length; ) {
+  for (let i = 0; i < src.length;) {
     const rest = src.slice(i);
     const quoted = /^"([^"]*)"?/.exec(rest);
-    if (quoted) { out += quoted[1]; i += quoted[0].length; continue; }
-    if (rest[0] === "\\") { out += rest[1] ?? ""; i += 2; continue; }
-    if (rest[0] === "_") { out += " "; i += 2; continue; }
-    if (rest[0] === "*") { i += 2; continue; }
+    if (quoted) {
+      out += quoted[1];
+      i += quoted[0].length;
+      continue;
+    }
+    if (rest[0] === "\\") {
+      out += rest[1] ?? "";
+      i += 2;
+      continue;
+    }
+    if (rest[0] === "_") {
+      out += " ";
+      i += 2;
+      continue;
+    }
+    if (rest[0] === "*") {
+      i += 2;
+      continue;
+    }
     const m = /^(\[h+\]|\[m+\]|\[s+\]|AM\/PM|A\/P|yyyy|yyy|yy|y|mmmmm|mmmm|mmm|mm|m|dddd|ddd|dd|d|aaaa|aaa|hh|h|ss|s|\.0+|ggg|gg|g|ee|e)/i.exec(rest);
-    if (!m || (m[0][0] === "." && !prevS)) { out += rest[0]; i += 1; prevS = false; continue; }
+    if (!m || (m[0][0] === "." && !prevS)) {
+      out += rest[0];
+      i += 1;
+      prevS = false;
+      continue;
+    }
     const tok = m[0];
     const low = tok.toLowerCase();
     i += tok.length;
@@ -185,7 +250,10 @@ const formatDate = (serial: number, section: string): string => {
       out += low === "hh" ? pad(hour, 2) : String(hour);
     } else if (low === "ss") out += pad(t.s, 2);
     else if (low === "s") out += String(t.s);
-    else if (low[0] === ".") out += `.${pad(sub, subDigits).slice(0, low.length - 1).padEnd(low.length - 1, "0")}`;
+    else if (low[0] === ".")
+      out += `.${pad(sub, subDigits)
+        .slice(0, low.length - 1)
+        .padEnd(low.length - 1, "0")}`;
     else if (low === "am/pm") out += t.h < 12 ? "AM" : "PM";
     else if (low === "a/p") out += t.h < 12 ? tok[0] : tok[2];
     prevH = low === "h" || low === "hh" || low.startsWith("[h");
@@ -221,10 +289,18 @@ const fillInt = (digits: string, pat: string): string => {
   for (let k = items.length - 1; k >= 0; k--) {
     const it = items[k]!;
     if (it === ",") continue;
-    if (!isPh(it)) { out = literal(it) + out; continue; }
+    if (!isPh(it)) {
+      out = literal(it) + out;
+      continue;
+    }
     seen++;
-    if (seen === phCount) { out = (rest || padChar(it)) + out; rest = ""; }
-    else { out = (rest ? rest.slice(-1) : padChar(it)) + out; rest = rest.slice(0, -1); }
+    if (seen === phCount) {
+      out = (rest || padChar(it)) + out;
+      rest = "";
+    } else {
+      out = (rest ? rest.slice(-1) : padChar(it)) + out;
+      rest = rest.slice(0, -1);
+    }
   }
   return out;
 };
@@ -280,7 +356,10 @@ const formatFraction = (v: number, section: string, masked: string, first: numbe
   if (intPat !== undefined) {
     intVal = Math.floor(abs);
     [n, d] = frac(abs - intVal);
-    if (n >= d) { intVal += 1; n = 0; }
+    if (n >= d) {
+      intVal += 1;
+      n = 0;
+    }
   } else [n, d] = frac(abs);
   const prefix = literal(section.slice(0, first));
   const suffix = literal(section.slice(first + all.length));

@@ -19,7 +19,16 @@ const FILL_TAGS = ["noFill", "solidFill", "gradFill", "pattFill", "blipFill"];
 type Placer = (xfrm: Element | null) => Rect | null;
 
 const DASHES: Record<string, number[]> = {
-  dot: [1, 3], sysDot: [1, 1], dash: [4, 3], sysDash: [3, 1], lgDash: [8, 3], dashDot: [4, 3, 1, 3], sysDashDot: [3, 1, 1, 1], lgDashDot: [8, 3, 1, 3], lgDashDotDot: [8, 3, 1, 3, 1, 3], sysDashDotDot: [3, 1, 1, 1, 1, 1],
+  dot: [1, 3],
+  sysDot: [1, 1],
+  dash: [4, 3],
+  sysDash: [3, 1],
+  lgDash: [8, 3],
+  dashDot: [4, 3, 1, 3],
+  sysDashDot: [3, 1, 1, 1],
+  lgDashDot: [8, 3, 1, 3],
+  lgDashDotDot: [8, 3, 1, 3, 1, 3],
+  sysDashDotDot: [3, 1, 1, 1, 1, 1],
 };
 
 const placement = (xfrm: Element | null) => ({ rot: num(xfrm, "rot", 0) / 60000, flipH: flag(xfrm, "flipH"), flipV: flag(xfrm, "flipV") });
@@ -66,7 +75,11 @@ const parseStroke = (spPr: Element | null, style: Element | null, ctx: DrawingCo
   let color: Color | null = null;
   const solid = kid(ln, "solidFill");
   if (solid) color = resolveSolidFill(solid, ctx.theme.colors);
-  else if (kid(ln, "gradFill")) color = resolveDrawingColor(kids(kid(kid(ln, "gradFill"), "gsLst"), "gs")[0] ? (kids(kids(kid(kid(ln, "gradFill"), "gsLst"), "gs")[0])[0] ?? null) : null, ctx.theme.colors);
+  else if (kid(ln, "gradFill"))
+    color = resolveDrawingColor(
+      kids(kid(kid(ln, "gradFill"), "gsLst"), "gs")[0] ? (kids(kids(kid(kid(ln, "gradFill"), "gsLst"), "gs")[0])[0] ?? null) : null,
+      ctx.theme.colors,
+    );
   else if (ref && idx > 0) color = colorOfRef(ref, ctx);
   if (!color) return null;
   const widthEmu = attr(ln, "w") !== null ? num(ln, "w", 9525) : idx > 0 ? (ctx.theme.lineWidths[idx - 1] ?? 12700) : 9525;
@@ -131,7 +144,12 @@ const parseText = (txBody: Element | null, style: Element | null, ctx: DrawingCo
   return {
     paragraphs,
     anchor: anchor === "ctr" ? "ctr" : anchor === "b" ? "b" : "t",
-    insets: { l: num(body, "lIns", 91440) / EMU_PX, t: num(body, "tIns", 45720) / EMU_PX, r: num(body, "rIns", 91440) / EMU_PX, b: num(body, "bIns", 45720) / EMU_PX },
+    insets: {
+      l: num(body, "lIns", 91440) / EMU_PX,
+      t: num(body, "tIns", 45720) / EMU_PX,
+      r: num(body, "rIns", 91440) / EMU_PX,
+      b: num(body, "bIns", 45720) / EMU_PX,
+    },
     wrap: attr(body, "wrap") !== "none",
     vert: vert === "vert" || vert === "eaVert" || vert === "vert270" ? vert : vert === "wordArtVert" ? "eaVert" : "horz",
   };
@@ -284,7 +302,12 @@ export const parseDrawing = (xml: string, ctx: DrawingContext): { nodes: DrawNod
       const from = pos(kid(anchor, "from"));
       rect = { x: from.x, y: from.y, w: num(kid(anchor, "ext"), "cx", 0) / EMU_PX, h: num(kid(anchor, "ext"), "cy", 0) / EMU_PX };
     } else {
-      rect = { x: num(kid(anchor, "pos"), "x", 0) / EMU_PX, y: num(kid(anchor, "pos"), "y", 0) / EMU_PX, w: num(kid(anchor, "ext"), "cx", 0) / EMU_PX, h: num(kid(anchor, "ext"), "cy", 0) / EMU_PX };
+      rect = {
+        x: num(kid(anchor, "pos"), "x", 0) / EMU_PX,
+        y: num(kid(anchor, "pos"), "y", 0) / EMU_PX,
+        w: num(kid(anchor, "ext"), "cx", 0) / EMU_PX,
+        h: num(kid(anchor, "ext"), "cy", 0) / EMU_PX,
+      };
     }
     const node = parseNode(content, (xfrm) => unrotatedRect(rect, xfrm), ctx, unsupported);
     if (node) nodes.push(node);

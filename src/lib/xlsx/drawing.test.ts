@@ -3,7 +3,9 @@ import { unrotatedRect } from "./drawing";
 import { parseXml } from "./xml";
 
 const xfrm = (rot: number, cx: number, cy: number) =>
-  parseXml(`<a:xfrm xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" rot="${rot}"><a:off x="0" y="0"/><a:ext cx="${cx * 9525}" cy="${cy * 9525}"/></a:xfrm>`);
+  parseXml(
+    `<a:xfrm xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" rot="${rot}"><a:off x="0" y="0"/><a:ext cx="${cx * 9525}" cy="${cy * 9525}"/></a:xfrm>`,
+  );
 
 describe("unrotatedRect", () => {
   it("回転なしはアンカーのまま", () => {

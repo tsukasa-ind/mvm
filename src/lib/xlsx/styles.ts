@@ -67,5 +67,8 @@ export const parseStyles = (xml: string, theme: ThemeColors): Styles => {
     };
   });
   const base = fonts[0] ?? fallbackFont;
-  return { xfs: xfs.length > 0 ? xfs : [{ font: base, fill: null, border: {}, horizontal: null, vertical: "bottom", wrap: false, indent: 0, numFmt: undefined }], defaultFont: { name: base.name, size: base.size } };
+  return {
+    xfs: xfs.length > 0 ? xfs : [{ font: base, fill: null, border: {}, horizontal: null, vertical: "bottom", wrap: false, indent: 0, numFmt: undefined }],
+    defaultFont: { name: base.name, size: base.size },
+  };
 };

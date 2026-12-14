@@ -50,7 +50,8 @@ const workbookWith = (sheetXml: string): Uint8Array =>
   });
 
 describe("最終セルが極端に遠いシート", () => {
-  const xml = '<worksheet><sheetData><row r="1"><c r="A1" t="inlineStr"><is><t>a</t></is></c></row><row r="1048576"><c r="XFD1048576"><v>1</v></c></row></sheetData></worksheet>';
+  const xml =
+    '<worksheet><sheetData><row r="1"><c r="A1" t="inlineStr"><is><t>a</t></is></c></row><row r="1048576"><c r="XFD1048576"><v>1</v></c></row></sheetData></worksheet>';
 
   it("描画の範囲を上限に収め、切り詰めたことを返す", () => {
     const sheet = loadWorkbook(workbookWith(xml)).sheet(0);

@@ -45,7 +45,14 @@ const statusMark = (entry: FileEntry): string => {
   }
 };
 
-type RowProps = { entry: FileEntry; active: boolean; depth: number; onSelect: () => void; onClose: () => void; onContextMenu: (event: React.MouseEvent) => void };
+type RowProps = {
+  entry: FileEntry;
+  active: boolean;
+  depth: number;
+  onSelect: () => void;
+  onClose: () => void;
+  onContextMenu: (event: React.MouseEvent) => void;
+};
 
 const FileRow = ({ entry, active, depth, onSelect, onClose, onContextMenu }: RowProps) => (
   <li className="group relative" onContextMenu={onContextMenu}>
@@ -178,13 +185,24 @@ export const Sidebar = ({ tab, otherTabs, onAddToTab, files, onSelect, onClose, 
   const searching = query.trim() !== "";
 
   return (
-    <nav aria-label="開いているファイル" className={`${open ? "flex" : "hidden"} w-64 shrink-0 flex-col border-r border-neutral-200 bg-neutral-50 dark:border-neutral-800 dark:bg-neutral-900`}>
+    <nav
+      aria-label="開いているファイル"
+      className={`${open ? "flex" : "hidden"} w-64 shrink-0 flex-col border-r border-neutral-200 bg-neutral-50 dark:border-neutral-800 dark:bg-neutral-900`}
+    >
       <div className="space-y-2 border-b border-neutral-200 p-2 dark:border-neutral-800">
         <div className="flex gap-1 text-xs">
-          <button type="button" onClick={onOpenFiles} className="flex-1 rounded border border-neutral-300 px-2 py-1 hover:bg-neutral-200 dark:border-neutral-700 dark:hover:bg-neutral-800">
+          <button
+            type="button"
+            onClick={onOpenFiles}
+            className="flex-1 rounded border border-neutral-300 px-2 py-1 hover:bg-neutral-200 dark:border-neutral-700 dark:hover:bg-neutral-800"
+          >
             ファイルを開く
           </button>
-          <button type="button" onClick={onOpenFolder} className="flex-1 rounded border border-neutral-300 px-2 py-1 hover:bg-neutral-200 dark:border-neutral-700 dark:hover:bg-neutral-800">
+          <button
+            type="button"
+            onClick={onOpenFolder}
+            className="flex-1 rounded border border-neutral-300 px-2 py-1 hover:bg-neutral-200 dark:border-neutral-700 dark:hover:bg-neutral-800"
+          >
             フォルダを開く
           </button>
         </div>
@@ -224,7 +242,12 @@ export const Sidebar = ({ tab, otherTabs, onAddToTab, files, onSelect, onClose, 
                 if (entry === undefined) return null;
                 return (
                   <li key={hit.id} className="border-b border-neutral-200 last:border-b-0 dark:border-neutral-800">
-                    <button type="button" onClick={() => onSelect(hit.id)} title={entry.file.path} className="block w-full px-3 py-1.5 text-left text-sm hover:bg-neutral-100 dark:hover:bg-neutral-800/60">
+                    <button
+                      type="button"
+                      onClick={() => onSelect(hit.id)}
+                      title={entry.file.path}
+                      className="block w-full px-3 py-1.5 text-left text-sm hover:bg-neutral-100 dark:hover:bg-neutral-800/60"
+                    >
                       <span className="block truncate font-medium">{entry.file.name}</span>
                       {hit.lines.map((line) => (
                         <span key={line.line} className="block truncate text-xs text-neutral-500">
@@ -242,10 +265,19 @@ export const Sidebar = ({ tab, otherTabs, onAddToTab, files, onSelect, onClose, 
         )}
       </div>
       {menu !== null && (
-        <ul role="menu" style={{ left: menu.x, top: menu.y }} className="fixed z-50 min-w-40 rounded border border-neutral-300 bg-white py-1 text-sm shadow-lg dark:border-neutral-700 dark:bg-neutral-900">
+        <ul
+          role="menu"
+          style={{ left: menu.x, top: menu.y }}
+          className="fixed z-50 min-w-40 rounded border border-neutral-300 bg-white py-1 text-sm shadow-lg dark:border-neutral-700 dark:bg-neutral-900"
+        >
           {otherTabs.map((other) => (
             <li key={other.id} role="none">
-              <button type="button" role="menuitem" onClick={() => onAddToTab(menu.path, other.id)} className="block w-full truncate px-3 py-1.5 text-left hover:bg-neutral-100 dark:hover:bg-neutral-800">
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => onAddToTab(menu.path, other.id)}
+                className="block w-full truncate px-3 py-1.5 text-left hover:bg-neutral-100 dark:hover:bg-neutral-800"
+              >
                 {`「${other.title}」タブへ追加`}
               </button>
             </li>

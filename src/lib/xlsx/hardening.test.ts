@@ -52,4 +52,3 @@ describe("loadWorkbook のシート解析", () => {
     expect(book.sheet(0).merges).toHaveLength(1);
   });
 });
-

@@ -37,7 +37,9 @@ const LoadedDocument = ({ content, fileId, settings, onOpenRelative }: DocumentP
           <div {...{ [FINDABLE_ATTRIBUTE]: "" }} className={`min-w-0 flex-1 ${WIDTH_CLASS[settings.width]}`}>
             {frontmatter !== null && (
               <details className="mb-6 rounded border border-neutral-200 text-sm dark:border-neutral-800">
-                <summary {...{ [FIND_IGNORE_ATTRIBUTE]: "" }} className="cursor-pointer px-3 py-1.5 text-neutral-500">frontmatter</summary>
+                <summary {...{ [FIND_IGNORE_ATTRIBUTE]: "" }} className="cursor-pointer px-3 py-1.5 text-neutral-500">
+                  frontmatter
+                </summary>
                 <pre className="overflow-x-auto border-t border-neutral-200 p-3 dark:border-neutral-800">{frontmatter}</pre>
               </details>
             )}
@@ -71,13 +73,25 @@ export const Viewer = ({ entry, settings, raw, onOpenRelative }: Props) => {
     case "loaded": {
       if (raw) {
         return (
-          <pre data-testid="raw-view" {...{ [FINDABLE_ATTRIBUTE]: "" }} className={`mx-auto whitespace-pre-wrap break-words px-8 py-6 font-mono ${RAW_FONT_SIZES[settings.fontSize]} ${WIDTH_CLASS[settings.width]}`}>
+          <pre
+            data-testid="raw-view"
+            {...{ [FINDABLE_ATTRIBUTE]: "" }}
+            className={`mx-auto whitespace-pre-wrap break-words px-8 py-6 font-mono ${RAW_FONT_SIZES[settings.fontSize]} ${WIDTH_CLASS[settings.width]}`}
+          >
             {entry.content}
           </pre>
         );
       }
       const baseDir = dirname(entry.file.path);
-      return <LoadedDocument key={entry.file.id} content={entry.content} fileId={entry.file.id} settings={settings} onOpenRelative={(path) => onOpenRelative(baseDir, path)} />;
+      return (
+        <LoadedDocument
+          key={entry.file.id}
+          content={entry.content}
+          fileId={entry.file.id}
+          settings={settings}
+          onOpenRelative={(path) => onOpenRelative(baseDir, path)}
+        />
+      );
     }
     default:
       return assertNever(entry);
