@@ -14,7 +14,7 @@ export const openPaths = (baseDir: string, paths: string[], recursive: boolean, 
   invoke("open_paths", { baseDir, paths, recursive, tabId });
 
 /** タブからファイルを外す。どのタブも持たなくなったときだけ、Rust が登録と監視を解除する */
-export const closeFile = (tabId: TabId, id: FileId): Promise<void> => invoke("close_file", { tabId, id });
+export const closeFiles = (tabId: TabId, ids: FileId[]): Promise<void> => invoke("close_files", { tabId, ids });
 
 /** タブの監視パターンと閉じた履歴を消す */
 export const closeTab = (tabId: TabId): Promise<void> => invoke("close_tab", { tabId });

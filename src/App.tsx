@@ -9,7 +9,7 @@ import { TabBar } from "./components/TabBar";
 import { VIEWER_SCROLL_ID } from "./components/TocPanel";
 import { Viewer } from "./components/Viewer";
 import type { FileId, OpenedFile, TabId } from "./domain/types";
-import { closeFile, closeTab, getStartup, onFileChanged, onOpenFiles, openPaths, readBytes, readMarkdown, saveSession } from "./lib/ipc";
+import { closeFiles, closeTab, getStartup, onFileChanged, onOpenFiles, openPaths, readBytes, readMarkdown, saveSession } from "./lib/ipc";
 import { toSessionPayload } from "./lib/session";
 import { useScrollMemory } from "./lib/scrollMemory";
 import { useSettings } from "./lib/settings";
@@ -240,18 +240,46 @@ export const App = () => {
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [toggleSidebar]);
 
-  const close = useCallback(async (id: FileId) => {
+  const close = useCallback(async (ids: FileId[]) => {
     const tabId = stateRef.current.activeTabId;
-    dispatch({ type: "fileClosed", id, tabId });
-    await closeFile(tabId, id);
+    dispatch({ type: "filesClosed", ids, tabId });
+    await closeFiles(tabId, ids);
+  }, []);
+
+  // タブ一覧に反映されるまで名前を予約する
+  const pendingTabIds = useRef(new Set<TabId>());
+  useEffect(() => {
+    for (const { id } of state.tabs) pendingTabIds.current.delete(id);
+  }, [state.tabs]);
+
+  const reserveTabId = useCallback((): TabId => {
+    const { tabs } = stateRef.current;
+    const used = new Set([...pendingTabIds.current, ...tabs.flatMap(({ id, title }) => [id, title])]);
+    let n = tabs.length + 1;
+    while (used.has(`タブ ${n}`)) n += 1;
+    const id = `タブ ${n}` as TabId;
+    pendingTabIds.current.add(id);
+    return id;
   }, []);
 
   const addTab = useCallback(() => {
-    const used = new Set(stateRef.current.tabs.map((candidate) => candidate.id));
-    let n = used.size + 1;
-    while (used.has(`タブ ${n}` as TabId)) n += 1;
-    dispatch({ type: "tabCreated", id: `タブ ${n}` as TabId });
-  }, []);
+    dispatch({ type: "tabCreated", id: reserveTabId() });
+  }, [reserveTabId]);
+
+  const openInNewTab = useCallback(
+    async (paths: string[]) => {
+      const tabId = reserveTabId();
+      try {
+        const files = await openPaths("/", paths, false, tabId);
+        if (files.length === 0) pendingTabIds.current.delete(tabId);
+        openFiles(files, tabId);
+      } catch (error) {
+        pendingTabIds.current.delete(tabId);
+        setAppError(`新規タブでファイルを開けません: ${errorMessage(error)}`);
+      }
+    },
+    [openFiles, reserveTabId],
+  );
 
   const removeTab = useCallback(async (id: TabId) => {
     // 最後の1つは閉じない (reducer も同じ判定)
@@ -262,8 +290,8 @@ export const App = () => {
 
   // Rust が所属を管理するため、別のタブへの追加も open_paths を経由する
   const addToTab = useCallback(
-    async (path: string, tabId: TabId) => {
-      const files = await openPaths("/", [path], false, tabId);
+    async (paths: string[], tabId: TabId) => {
+      const files = await openPaths("/", paths, false, tabId);
       track(files);
       dispatch({ type: "filesOpened", files, tabId, select: false });
     },
@@ -279,10 +307,11 @@ export const App = () => {
       <Sidebar
         tab={tab}
         otherTabs={state.tabs.filter((candidate) => candidate.id !== tab.id)}
-        onAddToTab={(path, tabId) => void addToTab(path, tabId)}
+        onAddToTab={(paths, tabId) => void addToTab(paths, tabId)}
+        onOpenInNewTab={(paths) => void openInNewTab(paths)}
         files={state.files}
         onSelect={(id) => dispatch({ type: "fileSelected", id })}
-        onClose={(id) => void close(id)}
+        onClose={(ids) => void close(ids)}
         onOpenFiles={() => void pickAndOpen(false)}
         onOpenFolder={() => void pickAndOpen(true)}
         open={settings.sidebarOpen}

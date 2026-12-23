@@ -66,14 +66,24 @@ describe("reducer", () => {
   it("閉じると隣のファイルが選択され、どのタブにも属さない実体は破棄される", () => {
     let state = reducer(initialState, { type: "filesOpened", files: [file("a"), file("b"), file("c")] });
     state = reducer(state, { type: "fileSelected", id: "b" as FileId });
-    state = reducer(state, { type: "fileClosed", id: "b" as FileId, tabId: MAIN });
+    state = reducer(state, { type: "filesClosed", ids: ["b" as FileId], tabId: MAIN });
     expect(state.tabs[0]?.fileIds).toEqual(["a", "c"]);
     expect(state.tabs[0]?.activeFileId).toBe("c");
     expect("b" in state.files).toBe(false);
-    state = reducer(state, { type: "fileClosed", id: "c" as FileId, tabId: MAIN });
-    state = reducer(state, { type: "fileClosed", id: "a" as FileId, tabId: MAIN });
+    state = reducer(state, { type: "filesClosed", ids: ["c", "a"] as FileId[], tabId: MAIN });
     expect(state.tabs[0]?.activeFileId).toBeNull();
     expect(state.files).toEqual({});
+  });
+
+  it("フォルダのファイルをまとめて閉じ、残った隣のファイルを選択する", () => {
+    let state = reducer(initialState, { type: "filesOpened", files: ["first", "dir/a", "dir/sub/b", "last"].map(file) });
+    state = reducer(state, { type: "filesOpened", files: [file("dir/sub/b")], tabId: SPEC, select: false });
+    state = reducer(state, { type: "fileSelected", id: "dir/sub/b" as FileId });
+    state = reducer(state, { type: "filesClosed", ids: ["dir/sub/b", "dir/a"] as FileId[], tabId: MAIN });
+    expect(state.tabs[0]).toMatchObject({ fileIds: ["first", "last"], activeFileId: "last" });
+    expect(state.tabs[1]?.fileIds).toEqual(["dir/sub/b"]);
+    expect(state.files["dir/sub/b" as FileId]?.status).toBe("loading");
+    expect("dir/a" in state.files).toBe(false);
   });
 
   describe("タブ", () => {
@@ -104,11 +114,11 @@ describe("reducer", () => {
     it("ファイルを閉じても他のタブが持つ間は実体を残す", () => {
       let state = reducer(initialState, { type: "filesOpened", files: [file("a")] });
       state = reducer(state, { type: "filesOpened", files: [file("a")], tabId: SPEC, select: false });
-      state = reducer(state, { type: "fileClosed", id: "a" as FileId, tabId: MAIN });
+      state = reducer(state, { type: "filesClosed", ids: ["a" as FileId], tabId: MAIN });
       expect(state.tabs[0]?.fileIds).toEqual([]);
       expect(state.tabs[1]?.fileIds).toEqual(["a"]);
       expect("a" in state.files).toBe(true);
-      state = reducer(state, { type: "fileClosed", id: "a" as FileId, tabId: SPEC });
+      state = reducer(state, { type: "filesClosed", ids: ["a" as FileId], tabId: SPEC });
       expect(state.files).toEqual({});
     });
 
