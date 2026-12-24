@@ -5,10 +5,69 @@ on:
     tags: ["v*"]
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
+  # tauri-action にリリースを作らせると、並列の matrix ジョブがそれぞれドラフトを作ることがある。
+  # 先に1つだけ用意し、ID を matrix に渡す。
+  draft:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    outputs:
+      release_id: ${{ steps.draft.outputs.release_id }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: タグとバージョンの一致を確認
+        shell: bash
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          grep -q "\"version\": \"$version\"" package.json || { echo "package.json のバージョンがタグ $GITHUB_REF_NAME と一致しない"; exit 1; }
+          grep -q "\"version\": \"$version\"" src-tauri/tauri.conf.json || { echo "tauri.conf.json のバージョンがタグ $GITHUB_REF_NAME と一致しない"; exit 1; }
+          grep -q "^version = \"$version\"" src-tauri/Cargo.toml || { echo "Cargo.toml のバージョンがタグ $GITHUB_REF_NAME と一致しない"; exit 1; }
+      - name: ドラフトリリースを用意
+        id: draft
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          # GET /releases/tags/{tag} はドラフトを返さないため、一覧から探す
+          releases="$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" \
+            --jq '.[] | select(.tag_name == env.GITHUB_REF_NAME) | "\(.id) \(.draft)"')"
+          drafts=()
+          while read -r id is_draft; do
+            [ -n "$id" ] || continue
+            if [ "$is_draft" != true ]; then
+              echo "$GITHUB_REF_NAME のリリース (ID $id) は公開済みのため、変更せずに終了する"
+              exit 1
+            fi
+            drafts+=("$id")
+          done <<< "$releases"
+          if [ "${#drafts[@]}" -gt 1 ]; then
+            echo "$GITHUB_REF_NAME のドラフトが複数ある (ID ${drafts[*]})。1つ以下にしてから再実行する"
+            exit 1
+          fi
+          if [ "${#drafts[@]}" -eq 1 ]; then
+            release_id="${drafts[0]}"
+            echo "既存のドラフト (ID $release_id) を使う"
+          else
+            release_id="$(gh api --method POST "repos/$GITHUB_REPOSITORY/releases" \
+              -f tag_name="$GITHUB_REF_NAME" \
+              -f target_commitish="$GITHUB_SHA" \
+              -f name="mvm $GITHUB_REF_NAME" \
+              -F draft=true \
+              -F prerelease=false \
+              --jq .id)"
+            echo "ドラフト (ID $release_id) を作成した"
+          fi
+          # ID が空だと、tauri-action は配布物を添付せずに成功する
+          [[ "$release_id" =~ ^[0-9]+$ ]] || { echo "リリース ID を取得できない: $release_id"; exit 1; }
+          echo "release_id=$release_id" >> "$GITHUB_OUTPUT"
+
   release:
+    needs: draft
+    permissions:
+      contents: write
     strategy:
       fail-fast: false
       matrix:
@@ -24,13 +83,6 @@ jobs:
     runs-on: ${{ matrix.platform }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: タグとバージョンの一致を確認
-        shell: bash
-        run: |
-          version="${GITHUB_REF_NAME#v}"
-          grep -q "\"version\": \"$version\"" package.json || { echo "package.json のバージョンがタグ $GITHUB_REF_NAME と一致しない"; exit 1; }
-          grep -q "\"version\": \"$version\"" src-tauri/tauri.conf.json || { echo "tauri.conf.json のバージョンがタグ $GITHUB_REF_NAME と一致しない"; exit 1; }
-          grep -q "^version = \"$version\"" src-tauri/Cargo.toml || { echo "Cargo.toml のバージョンがタグ $GITHUB_REF_NAME と一致しない"; exit 1; }
       - name: Linux 依存パッケージ
         if: matrix.platform == 'ubuntu-latest'
         run: |
@@ -49,12 +101,18 @@ jobs:
         with:
           workspaces: src-tauri
       - run: pnpm install --frozen-lockfile
+      # 失敗ジョブだけの再実行では draft ジョブが動かず、前回の ID が渡される
+      - name: リリースがドラフトのままか確認
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_ID: ${{ needs.draft.outputs.release_id }}
+        run: |
+          state="$(gh api "repos/$GITHUB_REPOSITORY/releases/$RELEASE_ID" --jq '"\(.draft) \(.tag_name)"')"
+          [ "$state" = "true $GITHUB_REF_NAME" ] || { echo "リリース (ID $RELEASE_ID) が $GITHUB_REF_NAME のドラフトではない: $state"; exit 1; }
       - uses: tauri-apps/tauri-action@1deb371b0cd8bd54025b384f1cd735e725c4060f # v1.0.0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
-          tagName: ${{ github.ref_name }}
-          releaseName: mvm ${{ github.ref_name }}
-          releaseDraft: true
-          prerelease: false
+          releaseId: ${{ needs.draft.outputs.release_id }}
           args: ${{ matrix.args }}

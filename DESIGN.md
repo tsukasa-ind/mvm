@@ -226,8 +226,10 @@ Windows 向けビルドは WSL の UNC パス上で行うとコンパイルが�
   - Tauri が生成する `.desktop` は `Exec=mvm` で `%F` が付かず、ファイルマネージャーからの起動でパスが渡らない。`src-tauri/desktop-template.desktop` を `bundle.linux.deb.desktopTemplate` / `rpm.desktopTemplate` に指定し、`Exec={{exec}} %F` としている(deb で生成結果を確認)。
   - macOS は Finder からの起動時に引数ではなく `RunEvent::Opened` でパスが渡されるため、現状は未対応(関連付けはするが、開いたファイルは表示されない)。
 - CI(`.github/workflows/ci.yml`)は、フロント(型検査、テスト、ビルド)と Rust(clippy `-D warnings`、テスト。Ubuntu / Windows / macOS)を実行する。Rust のビルドには `dist/` が必要なため、先にフロントをビルドする。開発サーバは使わない。
-- リリース(`.github/workflows/release.yml`)は `v*` タグの push で、`tauri-apps/tauri-action` により Ubuntu / Windows / macOS(arm64 と Intel)の配布物をドラフトリリースに添付する。シークレットは `GITHUB_TOKEN` のみ。コード署名と公証は未設定。
-- どちらのワークフローも `actionlint` で検証したが、GitHub 上では未実行。
+- リリース(`.github/workflows/release.yml`)は `v*` タグの push で、`tauri-apps/tauri-action` により Ubuntu / Windows / macOS(arm64 と Intel)の配布物をドラフトリリースに添付する。公開は手動。シークレットは `GITHUB_TOKEN` のみ。コード署名と公証は未設定。
+  - ドラフトは `draft` ジョブがタグとバージョンの一致を確認してから1つだけ用意し、OS ごとのジョブは渡されたリリース ID に添付する。OS ごとのジョブに作成させると、同時に実行されたときにドラフトが複数できる(v0.6.0 で発生)。
+  - 再実行では同じタグのドラフトを再利用し、同名の配布物を置き換える。ドラフトが2つ以上ある場合と、公開済みのリリースがある場合は、変更せずに失敗する。
+- どちらのワークフローも `actionlint` で検証し、GitHub 上で実行済み。ただし `release.yml` の `draft` ジョブとリリース ID の受け渡しは、タグの push では未確認。
 
 ## Excel(.xlsx)の表示
 
