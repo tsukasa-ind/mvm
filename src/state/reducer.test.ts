@@ -135,6 +135,37 @@ describe("reducer", () => {
       expect(reducer(initialState, { type: "tabClosed", id: MAIN })).toBe(initialState);
     });
 
+    it("id と異なる title でタブを作る", () => {
+      let state = reducer(initialState, { type: "tabCreated", id: "spec-2" as TabId, title: "spec" });
+      state = reducer(state, { type: "filesOpened", files: [file("a")], tabId: "x-2" as TabId, title: "x" });
+      expect(state.tabs.map(({ id, title }) => [id, title])).toEqual([
+        ["main", "main"],
+        ["spec-2", "spec"],
+        ["x-2", "x"],
+      ]);
+    });
+
+    it("改名は title だけを変え、同じ id への追加と選択中のファイルを維持する", () => {
+      let state = reducer(initialState, { type: "filesOpened", files: [file("a"), file("b")], tabId: SPEC });
+      state = reducer(state, { type: "fileSelected", id: "b" as FileId });
+      state = reducer(state, { type: "tabRenamed", id: SPEC, title: " design " });
+      expect(state.tabs[1]).toEqual({ id: "spec", title: "design", fileIds: ["a", "b"], activeFileId: "b" });
+      expect(state.activeTabId).toBe("spec");
+      // 監視パターンによる自動追加。通知の title が改名前のものでも、名前は戻らない
+      state = reducer(state, { type: "filesOpened", files: [file("c")], tabId: SPEC, title: "spec", select: false });
+      expect(state.tabs).toHaveLength(2);
+      expect(state.tabs[1]).toMatchObject({ title: "design", fileIds: ["a", "b", "c"], activeFileId: "b" });
+    });
+
+    it.each([
+      ["空", SPEC, "  "],
+      ["他のタブと重複", SPEC, " main "],
+      ["存在しない id", "x" as TabId, "design"],
+    ])("改名できない場合は変えない: %s", (_label, id, title) => {
+      const state = reducer(initialState, { type: "tabCreated", id: SPEC });
+      expect(reducer(state, { type: "tabRenamed", id, title })).toBe(state);
+    });
+
     it("既にあるタブの作成は、そのタブを選択するだけ", () => {
       let state = reducer(initialState, { type: "tabCreated", id: SPEC });
       state = reducer(state, { type: "tabSelected", id: MAIN });

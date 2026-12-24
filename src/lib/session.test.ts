@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { FileId, OpenedFile } from "../domain/types";
+import type { FileId, OpenedFile, TabId } from "../domain/types";
 import { initialState, reducer } from "../state/reducer";
 import { toSessionPayload } from "./session";
 
@@ -13,6 +13,11 @@ describe("toSessionPayload", () => {
       activeTabId: "main",
       tabs: [{ id: "main", title: "main", files: ["/d/a.md", "/d/b.md"], activeFile: "/d/a.md" }],
     });
+  });
+
+  it("改名したタブは id を変えずに title を保存する", () => {
+    const state = reducer(initialState, { type: "tabRenamed", id: "main" as TabId, title: "design" });
+    expect(toSessionPayload(state).tabs).toEqual([{ id: "main", title: "design", files: [], activeFile: null }]);
   });
 
   it("ファイルがないときは activeFile が null", () => {

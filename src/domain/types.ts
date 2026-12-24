@@ -19,12 +19,11 @@ export type FileEntry =
   | { status: "missing"; file: OpenedFile }
   | { status: "error"; file: OpenedFile; message: string };
 
-/**
- * M2 でも tabs は常に1要素 (タブ UI は未実装)。
- * ファイルの実体は AppState.files に1つだけ持ち、タブは FileId の並びだけを持つ。
- */
+/** ファイルの実体は AppState.files に1つだけ持ち、タブは FileId の並びだけを持つ。 */
 export type Tab = {
+  /** 作成後に変わらない。監視パターン・閉じた履歴・IPC のキー */
   id: TabId;
+  /** 表示名。変更でき、タブ間で重複しない。`--tab` はこの名前で解決する */
   title: string;
   fileIds: FileId[];
   activeFileId: FileId | null;
@@ -36,14 +35,11 @@ export type AppState = {
   files: Record<FileId, FileEntry>;
 };
 
-/** Rust の `Startup` と対応 */
+/** Rust の `View` と対応。起動引数の反映も Rust が済ませている */
 export type Startup = {
   tabs: Tab[];
   activeTabId: TabId;
   files: OpenedFile[];
-  cliFiles: OpenedFile[];
-  /** `cliFiles` の追加先 */
-  cliTab: TabId;
 };
 
 export type Heading = { id: string; depth: number; text: string };

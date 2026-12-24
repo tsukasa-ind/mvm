@@ -1,15 +1,17 @@
 import { type AppState, type FileEntry, type FileId, type OpenedFile, type Tab, type TabId, DEFAULT_TAB_ID } from "../domain/types";
+import { checkTabTitle } from "../lib/tabTitle";
 
 export type Action =
   | { type: "sessionRestored"; tabs: Tab[]; activeTabId: TabId; files: OpenedFile[] }
-  | { type: "filesOpened"; files: OpenedFile[]; tabId?: TabId; select?: boolean }
+  | { type: "filesOpened"; files: OpenedFile[]; tabId?: TabId; title?: string; select?: boolean }
   | { type: "fileLoaded"; id: FileId; content: string }
   | { type: "fileLoadedBinary"; id: FileId; bytes: Uint8Array }
   | { type: "fileMissing"; id: FileId }
   | { type: "fileFailed"; id: FileId; message: string }
   | { type: "fileSelected"; id: FileId }
   | { type: "filesClosed"; ids: FileId[]; tabId: TabId }
-  | { type: "tabCreated"; id: TabId }
+  | { type: "tabCreated"; id: TabId; title?: string }
+  | { type: "tabRenamed"; id: TabId; title: string }
   | { type: "tabSelected"; id: TabId }
   | { type: "tabClosed"; id: TabId };
 
@@ -27,8 +29,8 @@ const updateTab = (state: AppState, tabId: TabId, update: (tab: Tab) => Tab): Ap
 const updateFile = (state: AppState, id: FileId, entry: FileEntry): AppState =>
   id in state.files ? { ...state, files: { ...state.files, [id]: entry } } : state;
 
-/** タブ名 = ID。タブ名の変更は扱わない */
-const newTab = (id: TabId): Tab => ({ id, title: id, fileIds: [], activeFileId: null });
+/** title を省略すると id と同じにする */
+const newTab = (id: TabId, title: string = id): Tab => ({ id, title, fileIds: [], activeFileId: null });
 
 /** どのタブにも属さなくなったファイルを破棄する (監視解除は呼び出し側) */
 const pruneFiles = (tabs: Tab[], files: AppState["files"]): AppState["files"] => {
@@ -47,7 +49,7 @@ export const reducer = (state: AppState, action: Action): AppState => {
     case "filesOpened": {
       const tabId = action.tabId ?? state.activeTabId;
       // 未知のタブ (--tab で指定されたものなど) は作る
-      const base = state.tabs.some((tab) => tab.id === tabId) ? state : { ...state, tabs: [...state.tabs, newTab(tabId)] };
+      const base = state.tabs.some((tab) => tab.id === tabId) ? state : { ...state, tabs: [...state.tabs, newTab(tabId, action.title)] };
       const files = { ...base.files };
       for (const file of action.files) {
         // 既に開いているファイルは内容を保持し、選択だけ切り替える
@@ -98,7 +100,11 @@ export const reducer = (state: AppState, action: Action): AppState => {
     case "tabCreated":
       return state.tabs.some((tab) => tab.id === action.id)
         ? { ...state, activeTabId: action.id }
-        : { ...state, tabs: [...state.tabs, newTab(action.id)], activeTabId: action.id };
+        : { ...state, tabs: [...state.tabs, newTab(action.id, action.title)], activeTabId: action.id };
+    case "tabRenamed": {
+      const check = checkTabTitle(state.tabs, action.id, action.title);
+      return check.kind === "ok" ? updateTab(state, action.id, (tab) => ({ ...tab, title: check.title })) : state;
+    }
     case "tabSelected":
       return state.tabs.some((tab) => tab.id === action.id) ? { ...state, activeTabId: action.id } : state;
     case "tabClosed": {
