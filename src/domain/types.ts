@@ -35,15 +35,11 @@ export type AppState = {
   files: Record<FileId, FileEntry>;
 };
 
-/** Rust の `Startup` と対応 */
+/** Rust の `View` と対応。起動引数の反映も Rust が済ませている */
 export type Startup = {
   tabs: Tab[];
   activeTabId: TabId;
   files: OpenedFile[];
-  cliFiles: OpenedFile[];
-  /** `cliFiles` の追加先。`tabs` になければ `cliTabTitle` の名前で作る */
-  cliTab: TabId;
-  cliTabTitle: string;
 };
 
 export type Heading = { id: string; depth: number; text: string };

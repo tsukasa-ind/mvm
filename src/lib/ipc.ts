@@ -7,6 +7,7 @@ export type ReadResult = { kind: "ok"; content: string } | { kind: "missing" } |
 
 type ReadErrorPayload = { kind: "missing" } | { kind: "failed"; message: string };
 
+/** 現在のタブとファイル。再読み込みの後も、起動時ではなく現在の状態を返す */
 export const getStartup = (): Promise<Startup> => invoke("get_startup");
 
 /** `recursive` はディレクトリを Markdown ファイルに展開するときの再帰指定。タブが閉じられていれば null */
@@ -35,8 +36,8 @@ export const renameTab = async (tabId: TabId, title: string): Promise<RenameTabR
   }
 };
 
-/** タブを閉じ、監視パターンと閉じた履歴を消す。`activeTabId` は閉じた後に選択するタブ */
-export const closeTab = (tabId: TabId, activeTabId: TabId): Promise<void> => invoke("close_tab", { tabId, activeTabId });
+/** タブを閉じ、監視パターンと閉じた履歴を消す。`activeTabId` は閉じた後に選択するタブ。最後の1つは閉じずに false */
+export const closeTab = (tabId: TabId, activeTabId: TabId): Promise<boolean> => invoke("close_tab", { tabId, activeTabId });
 
 export const saveSession = (session: SessionPayload): Promise<void> => invoke("save_session", { ...session });
 

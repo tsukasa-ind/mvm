@@ -4,8 +4,8 @@ import type { OpenFilesEvent } from "./ipc";
 export type ClosingTabs = {
   /** 閉じる処理中か、閉じ終えたタブ。閉じる操作をした順 */
   ids: () => TabId[];
-  /** `request` で Rust のタブを閉じる。失敗したら開いているタブとして扱いに戻し、例外をそのまま投げる */
-  close: (id: TabId, request: () => Promise<void>) => Promise<void>;
+  /** `request` で Rust のタブを閉じ、閉じたかを返す。拒否 (false) か失敗なら開いているタブとして扱い、失敗は例外をそのまま投げる */
+  close: (id: TabId, request: () => Promise<boolean>) => Promise<boolean>;
   /** 閉じられたか。閉じる処理中なら結果を待つ */
   isClosed: (id: TabId) => Promise<boolean>;
 };
@@ -21,13 +21,13 @@ export const createClosingTabs = (): ClosingTabs => {
         settle = resolve;
       });
       results.set(id, result);
+      let closed = false;
       try {
-        await request();
-        settle(true);
-      } catch (error) {
-        results.delete(id);
-        settle(false);
-        throw error;
+        closed = await request();
+        return closed;
+      } finally {
+        if (!closed) results.delete(id);
+        settle(closed);
       }
     },
     isClosed: async (id) => (await results.get(id)) ?? false,

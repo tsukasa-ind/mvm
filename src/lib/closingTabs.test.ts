@@ -14,9 +14,9 @@ const event = (tabId: string, launch: OpenFilesEvent["launch"]): OpenFilesEvent 
 const LAUNCH: NonNullable<OpenFilesEvent["launch"]> = [["mvm", "--tab", "spec", "new.md"], "/d"];
 
 const deferred = () => {
-  let resolve: () => void = () => {};
+  let resolve: (closed: boolean) => void = () => {};
   let reject: (error: Error) => void = () => {};
-  const promise = new Promise<void>((onResolve, onReject) => {
+  const promise = new Promise<boolean>((onResolve, onReject) => {
     resolve = onResolve;
     reject = onReject;
   });
@@ -40,7 +40,7 @@ describe("redirectFromClosedTab", () => {
     const result = redirectFromClosedTab(event("spec", LAUNCH), closing, relaunch);
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(relaunch).not.toHaveBeenCalled();
-    request.resolve();
+    request.resolve(true);
     await closed;
     expect(await result).toBe(reopened);
     expect(relaunch).toHaveBeenCalledExactlyOnceWith(LAUNCH);
@@ -48,8 +48,16 @@ describe("redirectFromClosedTab", () => {
 
   it("閉じた後に届いた自動追加は捨てる", async () => {
     const closing = createClosingTabs();
-    await closing.close(SPEC, async () => {});
+    await closing.close(SPEC, async () => true);
     expect(await redirectFromClosedTab(event("spec", null), closing, vi.fn())).toBeNull();
+  });
+
+  it("Rust が閉じるのを拒否したら、開いているタブとして通知を反映する", async () => {
+    const closing = createClosingTabs();
+    expect(await closing.close(SPEC, async () => false)).toBe(false);
+    const added = event("spec", null);
+    expect(await redirectFromClosedTab(added, closing, vi.fn())).toBe(added);
+    expect(closing.ids()).toEqual([]);
   });
 
   it("閉じる処理に失敗したら、開いているタブとして通知を反映し、もう一度閉じられる", async () => {
@@ -62,7 +70,7 @@ describe("redirectFromClosedTab", () => {
     await expect(closed).rejects.toThrow("ipc");
     expect(await result).toBe(added);
     expect(closing.ids()).toEqual([]);
-    await closing.close(SPEC, async () => {});
+    await closing.close(SPEC, async () => true);
     expect(await closing.isClosed(SPEC)).toBe(true);
   });
 });

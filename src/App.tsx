@@ -175,15 +175,13 @@ export const App = () => {
       if (disposed) return;
 
       // リスナー登録後に取得する。起動引数のファイルを取りこぼさない。
-      // StrictMode の再マウントで2回呼ばれても、Rust は同じ内容を返す
+      // StrictMode の再マウントで2回呼ばれても、Rust は現在の状態を返す
       try {
         const startup = await getStartup();
         if (disposed) return;
         track(startup.files);
         dispatch({ type: "sessionRestored", tabs: startup.tabs, activeTabId: startup.activeTabId, files: startup.files });
         for (const file of startup.files) void load(file.id);
-        if (startup.cliFiles.length > 0) openFiles(startup.cliFiles, startup.cliTab, { title: startup.cliTabTitle });
-        else if (startup.cliTab !== startup.activeTabId) dispatch({ type: "tabCreated", id: startup.cliTab, title: startup.cliTabTitle });
         setRestored(true);
       } catch (error) {
         // restored は false のままにする。空の状態で保存済みセッションを上書きしないため
@@ -198,7 +196,7 @@ export const App = () => {
       disposed = true;
       for (const unlisten of unlisteners) unlisten();
     };
-  }, [load, openFiles, openIntoTab, receiveOpenFiles, track]);
+  }, [load, openIntoTab, receiveOpenFiles, track]);
 
   // 復元が終わる前に保存すると、保存済みセッションを空の状態で上書きしてしまう
   const lastSaved = useRef("");
@@ -345,8 +343,9 @@ export const App = () => {
       if (next === remaining) return;
       try {
         // Rust で閉じてから表示に反映する。失敗したらタブは残り、もう一度閉じられる
-        await closingTabs.close(id, () => closeTab(id, next.activeTabId));
-        dispatch({ type: "tabClosed", id });
+        const closed = await closingTabs.close(id, () => closeTab(id, next.activeTabId));
+        if (closed) dispatch({ type: "tabClosed", id });
+        else setAppError("最後の1つのタブは閉じられません。");
       } catch (error) {
         setAppError(`タブを閉じられませんでした: ${errorMessage(error)}`);
       }

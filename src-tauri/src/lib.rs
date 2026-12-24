@@ -36,8 +36,10 @@ struct AppState {
     /// `tabs` と同時にロックするときは `tabs` を先に取る
     active_tab: Mutex<String>,
     session_path: PathBuf,
-    /// 起動時の状態。React の StrictMode は開発時に初期化を2回実行するため、取り出さずに複製して返す
+    /// 起動時の状態。最初の `get_startup` で `layout` などに反映して取り除く
     startup: Mutex<Option<Startup>>,
+    /// タブとファイルの並び順、選択中のファイル。`save_session` で更新し、`current_view` で `tabs` と突き合わせて使う
+    layout: Mutex<Vec<SessionTab>>,
 }
 
 #[derive(Serialize, Clone, Debug, PartialEq)]
@@ -89,16 +91,25 @@ fn restored_index(tabs: &mut Vec<RestoredTab>, tab: TabRef) -> usize {
     }
 }
 
-#[derive(Serialize, Clone, Default, Debug, PartialEq)]
+/// `get_startup` の戻り値
+#[derive(Serialize, Debug, PartialEq)]
 #[serde(rename_all = "camelCase")]
+struct View {
+    tabs: Vec<RestoredTab>,
+    active_tab_id: String,
+    /// `tabs` が参照するファイル
+    files: Vec<OpenedFile>,
+}
+
+#[derive(Default, Debug, PartialEq)]
 struct Startup {
     tabs: Vec<RestoredTab>,
     active_tab_id: String,
     /// `tabs` が参照するファイル
     files: Vec<OpenedFile>,
-    /// 起動引数で渡されたファイル。復元後に開いて選択する
+    /// 起動引数で渡されたファイル。`cli_tab` に加えて選択する
     cli_files: Vec<OpenedFile>,
-    /// `cli_files` の追加先のタブの id。`tabs` になければフロントが `cli_tab_title` の名前で作る
+    /// `cli_files` の追加先のタブの id
     cli_tab: String,
     cli_tab_title: String,
 }
@@ -239,10 +250,12 @@ impl AppState {
     }
 
     /// タブを閉じる。タブの監視パターンと閉じた履歴を消し、どのタブも持たなくなったファイルを解除する。
-    /// `active_tab_id` は閉じた後に選択されるタブ。
-    fn close_tab(&self, tab_id: &str, active_tab_id: &str) {
+    /// `active_tab_id` は閉じた後に選択されるタブ。最後の1つは閉じずに false。
+    fn close_tab(&self, tab_id: &str, active_tab_id: &str) -> bool {
         let mut tabs = self.tabs.lock().unwrap();
-        let (patterns, released) = tabs.close_tab(tab_id);
+        let Some((patterns, released)) = tabs.close_tab(tab_id) else {
+            return false;
+        };
         for pattern in patterns {
             self.watcher.unwatch_dir(&pattern.base);
         }
@@ -250,6 +263,7 @@ impl AppState {
             self.release(&file_id(&path));
         }
         self.set_active(&tabs, active_tab_id);
+        true
     }
 
     /// 閉じる前に送られた保存などが、閉じたタブをアクティブに戻さないよう、開いているタブだけを受け付ける。
@@ -265,6 +279,7 @@ impl AppState {
         let tabs = self.tabs.lock().unwrap();
         self.set_active(&tabs, active_tab_id);
         saved.retain(|tab| tabs.get(&tab.id).is_some());
+        *self.layout.lock().unwrap() = saved.clone();
         let is_saved = |id: &str| saved.iter().any(|tab| tab.id == id);
         let mut patterns = tabs.patterns();
         patterns.retain(|pattern| is_saved(&pattern.tab));
@@ -276,6 +291,96 @@ impl AppState {
             .collect();
         let active = self.active_tab.lock().unwrap().clone();
         SessionFile::new(saved, active, patterns, closed)
+    }
+
+    /// 起動引数を反映した起動時の並び順と選択を、`current_view` の元にする。
+    fn apply_startup(&self, startup: Startup) {
+        let Startup {
+            mut tabs,
+            cli_files,
+            cli_tab,
+            cli_tab_title,
+            ..
+        } = startup;
+        let index = restored_index(
+            &mut tabs,
+            TabRef {
+                id: cli_tab.clone(),
+                title: cli_tab_title,
+            },
+        );
+        let target = &mut tabs[index];
+        if let Some(first) = cli_files.first() {
+            target.active_file_id = Some(first.id.clone());
+        }
+        for file in cli_files {
+            if !target.file_ids.contains(&file.id) {
+                target.file_ids.push(file.id);
+            }
+        }
+        let owner = self.tabs.lock().unwrap();
+        self.set_active(&owner, &cli_tab);
+        *self.layout.lock().unwrap() = tabs
+            .into_iter()
+            .map(|tab| SessionTab {
+                id: tab.id,
+                title: tab.title,
+                files: tab
+                    .file_ids
+                    .iter()
+                    .filter_map(|id| self.registry.get(id))
+                    .collect(),
+                active_file: tab.active_file_id.and_then(|id| self.registry.get(&id)),
+            })
+            .collect();
+    }
+
+    /// フロントに渡す現在の状態。開いているタブ・名前・所属するファイルは `tabs` に従い、並び順と選択だけを `layout` から取る。
+    /// `layout` にない (まだ保存されていない) タブとファイルは末尾に置く。
+    fn current_view(&self) -> View {
+        let tabs = self.tabs.lock().unwrap();
+        let layout = self.layout.lock().unwrap();
+        let position = |id: &str| layout.iter().position(|saved| saved.id == id);
+        let mut open = tabs.open().to_vec();
+        open.sort_by_key(|tab| position(&tab.id).unwrap_or(usize::MAX));
+        let mut files: Vec<OpenedFile> = Vec::new();
+        let restored: Vec<RestoredTab> = open
+            .into_iter()
+            .map(|tab| {
+                let saved = position(&tab.id).map(|index| &layout[index]);
+                let file_position =
+                    |path: &PathBuf| saved?.files.iter().position(|known| known == path);
+                let mut paths = tabs.members(&tab.id);
+                paths.sort_by_key(|path| file_position(path).unwrap_or(usize::MAX));
+                let active = match saved.map(|saved| &saved.active_file) {
+                    // ファイルを選択していないタブ
+                    Some(None) => None,
+                    Some(Some(path)) if paths.contains(path) => Some(path),
+                    // 選択していたファイルが閉じられたか、まだ保存されていないタブ
+                    _ => paths.first(),
+                };
+                let active_file_id = active.map(|path| file_id(path));
+                let opened: Vec<OpenedFile> =
+                    paths.iter().map(|path| files::opened_file(path)).collect();
+                let file_ids = opened.iter().map(|file| file.id.clone()).collect();
+                for file in opened {
+                    if !files.contains(&file) {
+                        files.push(file);
+                    }
+                }
+                RestoredTab {
+                    file_ids,
+                    active_file_id,
+                    ..RestoredTab::empty(tab)
+                }
+            })
+            .collect();
+        let active_tab_id = self.active_tab.lock().unwrap().clone();
+        View {
+            tabs: restored,
+            active_tab_id,
+            files,
+        }
     }
 }
 
@@ -410,16 +515,20 @@ fn build_startup(state: &AppState, args: &[String], cwd: &Path) -> Startup {
     }
 }
 
-/// 2つ目以降の起動を処理する。表示するもの (ファイルか、指定されたタブ) がなければ None。
+/// 2つ目以降の起動を処理する。フロントに伝えるもの (ファイル、指定されたタブ、監視パターン) がなければ None。
 fn process_launch(state: &AppState, argv: &[String], cwd: &Path) -> Option<OpenFilesPayload> {
     let parsed = parse_args(argv);
-    let (tab, files) = state.open_launch(parsed.tab.as_deref(), expand_launch(&parsed, cwd));
+    let expansion = expand_launch(&parsed, cwd);
+    let watches = !expansion.patterns.is_empty();
+    let (tab, files) = state.open_launch(parsed.tab.as_deref(), expansion);
     // タブを指定した起動は、ファイルがなくてもそのタブを作って選択する
-    (!files.is_empty() || parsed.tab.is_some()).then_some(OpenFilesPayload {
+    let select = !files.is_empty() || parsed.tab.is_some();
+    // 監視パターンだけの起動も、閉じる途中のタブに登録されたときにフロントが処理し直せるよう通知する
+    (select || watches).then_some(OpenFilesPayload {
         files,
         tab_id: tab.id,
         tab_title: tab.title,
-        select: true,
+        select,
         launch: Some((argv.to_vec(), cwd.to_path_buf())),
     })
 }
@@ -462,25 +571,25 @@ fn merge_launch(startup: &mut Startup, launch: OpenFilesPayload) {
     }
 }
 
-/// 起動時の状態を返し、保留していた起動を合流させる。以後の起動は `open-files` で通知する。
-/// setup は commands より先に main スレッドで完了するため、`startup` が None になるのは異常時のみ。
-fn take_startup(state: &AppState, launches: &LaunchQueue<Launch>) -> Startup {
+/// 現在の状態を返す。最初の呼び出しでは、保留していた起動を起動時の状態に合流させてから反映し、以後の起動は `open-files` で通知する。
+/// 2回目以降 (WebView の再読み込みと、開発時の StrictMode による再実行) は、起動引数を再適用しない。
+fn take_startup(state: &AppState, launches: &LaunchQueue<Launch>) -> View {
     let mut startup = state.startup.lock().unwrap();
-    let Some(startup) = startup.as_mut() else {
-        return Startup::default();
-    };
-    launches.drain_into(|pending| {
-        for (argv, cwd) in pending {
-            if let Some(launch) = process_launch(state, &argv, &cwd) {
-                merge_launch(startup, launch);
+    if let Some(mut startup) = startup.take() {
+        launches.drain_into(|pending| {
+            for (argv, cwd) in pending {
+                if let Some(launch) = process_launch(state, &argv, &cwd) {
+                    merge_launch(&mut startup, launch);
+                }
             }
-        }
-    });
-    startup.clone()
+        });
+        state.apply_startup(startup);
+    }
+    state.current_view()
 }
 
 #[tauri::command]
-fn get_startup(state: State<'_, AppState>) -> Startup {
+fn get_startup(state: State<'_, AppState>) -> View {
     take_startup(&state, &LAUNCHES)
 }
 
@@ -617,9 +726,10 @@ fn close_files(state: State<'_, AppState>, tab_id: String, ids: Vec<String>) {
 }
 
 /// タブを閉じる。`active_tab_id` は閉じた後に選択されるタブ。既に閉じたタブを渡しても結果は変わらない。
+/// 最後の1つは閉じずに false を返す。
 #[tauri::command]
-fn close_tab(state: State<'_, AppState>, tab_id: String, active_tab_id: String) {
-    state.close_tab(&tab_id, &active_tab_id);
+fn close_tab(state: State<'_, AppState>, tab_id: String, active_tab_id: String) -> bool {
+    state.close_tab(&tab_id, &active_tab_id)
 }
 
 #[tauri::command]
@@ -677,6 +787,7 @@ pub fn run() {
                 active_tab: Mutex::new(DEFAULT_TAB_ID.to_string()),
                 session_path,
                 startup: Mutex::new(None),
+                layout: Mutex::default(),
             });
 
             let handle = app.handle().clone();
@@ -726,6 +837,7 @@ mod tests {
             active_tab: Mutex::new(DEFAULT_TAB_ID.to_string()),
             session_path: dir.join("session.json"),
             startup: Mutex::new(None),
+            layout: Mutex::default(),
         }
     }
 
@@ -814,7 +926,7 @@ mod tests {
     fn pattern_that_cannot_be_watched_is_not_registered() {
         let (_dir, root, files) = fixture(&["a.md"]);
         let state = app_state(&root);
-        open_tabs(&state, &["main"]);
+        open_tabs(&state, &["main", "spec"]);
         register(&state, &files[0], "main", Origin::Explicit);
         state.add_patterns(
             &mut state.tabs.lock().unwrap(),
@@ -859,8 +971,10 @@ mod tests {
         *state.startup.lock().unwrap() = Some(build_startup(&state, &args(&["mvm"]), &root));
 
         let startup = take_startup(&state, &queue);
-        assert_eq!(startup.cli_tab, DEFAULT_TAB_ID);
-        assert_eq!(startup.cli_files, vec![files::opened_file(&files[0])]);
+        assert_eq!(startup.active_tab_id, DEFAULT_TAB_ID);
+        let main = &startup.tabs[0];
+        assert_eq!(main.file_ids, vec![file_id(&files[0])]);
+        assert_eq!(main.active_file_id, Some(file_id(&files[0])));
         let spec = startup.tabs.iter().find(|tab| tab.id == "spec").unwrap();
         assert_eq!(spec.file_ids, vec![file_id(&files[1])]);
         assert!(startup.files.contains(&files::opened_file(&files[1])));
@@ -1022,7 +1136,7 @@ mod tests {
         let startup = build_startup(&state, &args(&["mvm", "a.md"]), &root);
         *state.startup.lock().unwrap() = Some(startup);
         let startup = take_startup(&state, &queue);
-        assert_eq!(startup.cli_tab, "main");
+        assert_eq!(startup.active_tab_id, "main");
         let tabs: Vec<(&str, &str)> = startup
             .tabs
             .iter()
@@ -1217,5 +1331,191 @@ mod tests {
         assert_eq!(startup.tabs[1].file_ids, vec![file_id(&files[0])]);
         let again = process_launch(&restarted, &args(&["mvm", "-t", "spec"]), &root).unwrap();
         assert_eq!(launch_target(&again), ("spec-2", "spec"));
+    }
+
+    /// フロントが `view` を表示して保存した内容
+    fn save_view(state: &AppState, view: &View) -> SessionFile {
+        let path = |id: &String| state.registry.get(id).unwrap();
+        let tabs = view
+            .tabs
+            .iter()
+            .map(|tab| SessionTab {
+                id: tab.id.clone(),
+                title: tab.title.clone(),
+                files: tab.file_ids.iter().map(path).collect(),
+                active_file: tab.active_file_id.as_ref().map(path),
+            })
+            .collect();
+        let session = state.session_file(tabs, &view.active_tab_id);
+        session::save(&state.session_path, &session).unwrap();
+        session
+    }
+
+    fn start(state: &AppState, argv: &[&str], cwd: &Path) -> View {
+        *state.startup.lock().unwrap() = Some(build_startup(state, &args(argv), cwd));
+        take_startup(state, &LaunchQueue::new())
+    }
+
+    fn reload(state: &AppState) -> View {
+        take_startup(state, &LaunchQueue::new())
+    }
+
+    #[test]
+    fn reload_returns_the_current_tabs_and_saving_it_loses_nothing() {
+        let (_dir, root, files) = fixture(&["a.md", "b.md", "z.md"]);
+        let state = app_state(&root);
+        let session = SessionFile::new(
+            vec![
+                session_tab("main", "main", &[]),
+                session_tab("spec", "spec", &files[..1]),
+            ],
+            "spec".into(),
+            vec![],
+            vec![],
+        );
+        session::save(&state.session_path, &session).unwrap();
+        let started = start(&state, &["mvm"], &root);
+        assert_eq!(started.active_tab_id, "spec");
+
+        state.close_tab("spec", "main");
+        let watch = args(&["mvm", "-w", "--tab", "spec", "z.md", "."]);
+        assert_eq!(
+            process_launch(&state, &watch, &root).unwrap().tab_id,
+            "spec-2"
+        );
+        state.close_files("spec-2", &[file_id(&files[1])]);
+        // フロントの保存。並び順と選択は保存した内容に従う
+        state.session_file(
+            vec![
+                session_tab("spec-2", "spec", &[files[2].clone(), files[0].clone()]),
+                session_tab("main", "main", &[]),
+            ],
+            "spec-2",
+        );
+        // 保存の後、再読み込みまでの間の変更
+        state.tabs.lock().unwrap().rename("main", "top").unwrap();
+        let added = state.open_in_new_tab(&files[1..2]).unwrap().0;
+
+        let view = reload(&state);
+        assert_eq!(view.active_tab_id, "spec-2");
+        let tabs: Vec<(&str, &str)> = view
+            .tabs
+            .iter()
+            .map(|tab| (tab.id.as_str(), tab.title.as_str()))
+            .collect();
+        assert_eq!(
+            tabs,
+            [
+                ("spec-2", "spec"),
+                ("main", "top"),
+                (&added.id, &added.title)
+            ]
+        );
+        assert_eq!(
+            view.tabs[0].file_ids,
+            [file_id(&files[2]), file_id(&files[0])]
+        );
+        assert_eq!(view.tabs[0].active_file_id, Some(file_id(&files[0])));
+        assert_eq!(view.tabs[2].active_file_id, Some(file_id(&files[1])));
+        assert_eq!(view.files.len(), 3);
+        assert!(state.open_in_tab(&files[..1], &view.tabs[0].id).is_some());
+
+        let saved = save_view(&state, &view);
+        assert_eq!((saved.patterns.len(), saved.closed_tabs.len()), (1, 1));
+        let restarted = app_state(&root);
+        assert_eq!(start(&restarted, &["mvm"], &root), view);
+        let owner = restarted.tabs.lock().unwrap();
+        assert_eq!(owner.patterns()[0].tab, "spec-2");
+        assert_eq!(owner.closed(), [("spec-2".to_string(), files[1].clone())]);
+    }
+
+    #[test]
+    fn reload_after_rename_keeps_the_title_patterns_and_history() {
+        let (_dir, root, files) = fixture(&["a.md", "closed.md"]);
+        let state = app_state(&root);
+        save_renamed_session(&state, &root, &files[..1]);
+        start(&state, &["mvm", "-t", "design"], &root);
+        state.tabs.lock().unwrap().rename("spec", "final").unwrap();
+        let view = reload(&state);
+        assert_eq!(view.active_tab_id, "spec");
+        assert_eq!(view.tabs[1].title, "final");
+        let saved = save_view(&state, &view);
+        assert_eq!((saved.patterns.len(), saved.closed_tabs.len()), (1, 1));
+        let restarted = app_state(&root);
+        assert_eq!(start(&restarted, &["mvm"], &root), view);
+        let again = process_launch(&restarted, &args(&["mvm", "-t", "final"]), &root).unwrap();
+        assert_eq!(launch_target(&again), ("spec", "final"));
+    }
+
+    #[test]
+    fn reload_does_not_reapply_the_command_line() {
+        let (_dir, root, files) = fixture(&["a.md", "b.md"]);
+        let state = app_state(&root);
+        let first = start(&state, &["mvm", "-t", "spec", "a.md", "b.md"], &root);
+        assert_eq!(first.active_tab_id, "spec");
+        assert_eq!(first.tabs[1].active_file_id, Some(file_id(&files[0])));
+        assert_eq!(reload(&state), first);
+        // 選択中だった a.md を閉じ、保存する前に再読み込みした場合
+        state.close_files("spec", &[file_id(&files[0])]);
+        let view = reload(&state);
+        assert_eq!(view.tabs[1].file_ids, [file_id(&files[1])]);
+        assert_eq!(view.tabs[1].active_file_id, Some(file_id(&files[1])));
+        state.close_tab("spec", "main");
+        let view = reload(&state);
+        assert_eq!((view.tabs.len(), view.files.len()), (1, 0));
+        assert_eq!(view.active_tab_id, "main");
+    }
+
+    #[test]
+    fn last_tab_is_refused_without_losing_its_files_and_patterns() {
+        let (_dir, root, files) = fixture(&["a.md"]);
+        let state = app_state(&root);
+        open_tabs(&state, &["main"]);
+        state.open_in_tab(&files, "main").unwrap();
+        state.add_patterns(&mut state.tabs.lock().unwrap(), watched_dir(&root), "main");
+        assert!(!state.close_tab("main", "main"));
+        assert!(state.registry.contains_path(&files[0]));
+        assert_eq!(state.watcher.entry(&root), Some((2, false)));
+        assert_eq!(state.tabs.lock().unwrap().patterns().len(), 1);
+    }
+
+    #[test]
+    fn launch_that_only_watches_is_reported_and_can_be_redone() {
+        let (_dir, root, _files) = fixture(&[]);
+        let state = app_state(&root);
+        open_tabs(&state, &["main", "spec"]);
+        *state.active_tab.lock().unwrap() = "spec".into();
+        let launch = process_launch(&state, &args(&["mvm", "-w", "."]), &root).unwrap();
+        assert_eq!((launch.tab_id.as_str(), launch.select), ("spec", false));
+        state.close_tab("spec", "main");
+        let (argv, cwd) = launch.launch.unwrap();
+        process_launch(&state, &argv, &cwd).unwrap();
+        assert_eq!(state.tabs.lock().unwrap().patterns()[0].tab, "main");
+    }
+
+    #[test]
+    fn legacy_session_keeps_patterns_and_history_in_main() {
+        let (_dir, root, files) = fixture(&["old.md", "new.md"]);
+        let state = app_state(&root);
+        let legacy = serde_json::json!({
+            "version": 1,
+            "tabs": [{ "id": "main", "title": "main", "files": [], "activeFile": null }],
+            "activeTabId": "main",
+            "patterns": [{ "base": root, "recursive": false, "glob": null }],
+            "closed": [files[0]]
+        });
+        fs::write(&state.session_path, legacy.to_string()).unwrap();
+        let view = start(&state, &["mvm"], &root);
+        assert_eq!(view.tabs.len(), 1);
+        assert_eq!(view.tabs[0].file_ids, [file_id(&files[1])]);
+        let saved = save_view(&state, &view);
+        assert_eq!(saved.patterns[0].tab, "main");
+        assert_eq!(
+            saved.closed_tabs,
+            [ClosedFile {
+                tab: "main".into(),
+                path: files[0].clone()
+            }]
+        );
     }
 }

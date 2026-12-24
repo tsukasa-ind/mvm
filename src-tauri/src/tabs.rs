@@ -63,6 +63,23 @@ impl Tabs {
         self.open.first().cloned()
     }
 
+    /// 開いているタブ。作った順
+    pub fn open(&self) -> &[TabRef] {
+        &self.open
+    }
+
+    /// タブが持つファイル。パスの順
+    pub fn members(&self, id: &str) -> Vec<PathBuf> {
+        let mut paths: Vec<PathBuf> = self
+            .members
+            .iter()
+            .filter(|(tab, _)| tab == id)
+            .map(|(_, path)| path.clone())
+            .collect();
+        paths.sort();
+        paths
+    }
+
     pub fn get(&self, id: &str) -> Option<TabRef> {
         self.open.iter().find(|tab| tab.id == id).cloned()
     }
@@ -251,8 +268,12 @@ impl Tabs {
     }
 
     /// タブを一覧から外して id を再利用禁止にし、パターンと履歴を消す。戻り値は、消したパターンと、どのタブも持たなくなったファイル。
-    pub fn close_tab(&mut self, tab: &str) -> (Vec<WatchPattern>, Vec<PathBuf>) {
+    /// 最後の1つは閉じずに None。既に閉じたタブなら、何も消さずに空の結果を返す。
+    pub fn close_tab(&mut self, tab: &str) -> Option<(Vec<WatchPattern>, Vec<PathBuf>)> {
         if self.is_open(tab) {
+            if self.open.len() == 1 {
+                return None;
+            }
             self.open.retain(|open| open.id != tab);
             self.retired.insert(tab.to_string());
         }
@@ -272,7 +293,7 @@ impl Tabs {
             .into_iter()
             .filter(|path| !self.is_referenced(path))
             .collect();
-        (removed, released)
+        Some((removed, released))
     }
 
     /// パターンが `tab` に加えるべきファイルか。タブが持っている、またはタブで閉じたものは対象外。
@@ -334,7 +355,7 @@ mod tests {
         assert_eq!(tabs.resolve_title("spec"), tab("spec", "spec"));
         assert_eq!(tabs.rename("spec", " design "), Ok("design".into()));
         assert_eq!(tabs.resolve_title("design"), tab("spec", "design"));
-        // 改名前の名前は、id が衝突しない新しいタブになる
+        // 改名前の名前のタブはもうないので、id が衝突しない新しいタブを作る
         assert_eq!(tabs.resolve_title("spec"), tab("spec-2", "spec"));
         assert_eq!(tabs.resolve_title("spec"), tab("spec-2", "spec"));
         // 割り当てた id を名前に指定しても、そのタブには解決しない
@@ -401,11 +422,27 @@ mod tests {
     #[test]
     fn closed_tab_releases_its_title_but_not_its_id() {
         let mut tabs = Tabs::default();
+        tabs.ensure("main", "main");
         tabs.ensure("spec", "design");
         tabs.close_tab("spec");
         assert_eq!(tabs.rename("spec", "x"), Err(RenameError::Missing));
         assert_eq!(tabs.resolve_title("design"), tab("design", "design"));
         assert_eq!(tabs.resolve_title("spec"), tab("spec-2", "spec"));
+    }
+
+    #[test]
+    fn last_tab_is_not_closed() {
+        let mut tabs = open_tabs(&["a", "b"]);
+        let path = PathBuf::from("/d/a.md");
+        tabs.add_pattern("a", pattern("/d"));
+        tabs.add_member("a", &path);
+        assert!(tabs.close_tab("b").is_some());
+        assert_eq!(tabs.close_tab("a"), None);
+        assert_eq!(tabs.open(), [tab("a", "a")]);
+        assert_eq!(tabs.members("a"), [path]);
+        assert_eq!(tabs.patterns().len(), 1);
+        // 応答が失われて、もう一度閉じた場合
+        assert_eq!(tabs.close_tab("b"), Some((vec![], vec![])));
     }
 
     #[test]
@@ -494,7 +531,7 @@ mod tests {
         tabs.add_member("a", own);
         tabs.close_file("a", Path::new("/d/x.md"));
 
-        let (patterns, released) = tabs.close_tab("a");
+        let (patterns, released) = tabs.close_tab("a").unwrap();
         assert_eq!(patterns.len(), 1);
         assert_eq!(patterns[0].tab, "a");
         assert_eq!(released, vec![own.to_path_buf()]);
