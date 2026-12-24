@@ -26,7 +26,7 @@ import {
   renameTab,
   saveSession,
 } from "./lib/ipc";
-import { toSessionPayload } from "./lib/session";
+import { type SessionSnapshot, needsSave, toSessionPayload } from "./lib/session";
 import { useScrollMemory } from "./lib/scrollMemory";
 import { useSettings } from "./lib/settings";
 import { checkTabTitle } from "./lib/tabTitle";
@@ -44,6 +44,8 @@ export const App = () => {
   const { settings, update: updateSettings } = useSettings();
   const [raw, setRaw] = useState(false);
   const [restored, setRestored] = useState(false);
+  // 監視パターンは Rust だけが持ち、増えても state は変わらない。起動を反映するたびに増やして保存を求める
+  const [saveRequest, setSaveRequest] = useState(0);
   const [dragging, setDragging] = useState(false);
   // 文書内検索。focusSeq は Ctrl+F のたびに増やし、開いたままでも入力欄へフォーカスを戻す
   const [find, setFind] = useState({ open: false, focusSeq: 0, query: "" });
@@ -103,7 +105,9 @@ export const App = () => {
   const receiveOpenFiles = useCallback(
     async (received: OpenFilesEvent) => {
       const event = await redirectFromClosedTab(received, closingTabs, relaunch);
-      if (event !== null) openFiles(event.files, event.tabId, { select: event.select, title: event.tabTitle });
+      if (event === null) return;
+      openFiles(event.files, event.tabId, { select: event.select, title: event.tabTitle });
+      if (event.launch !== null) setSaveRequest((current) => current + 1);
     },
     [closingTabs, openFiles],
   );
@@ -198,19 +202,17 @@ export const App = () => {
     };
   }, [load, openIntoTab, receiveOpenFiles, track]);
 
-  // 復元が終わる前に保存すると、保存済みセッションを空の状態で上書きしてしまう
-  const lastSaved = useRef("");
+  const lastSaved = useRef<SessionSnapshot | null>(null);
   useEffect(() => {
-    if (!restored) return;
     const payload = toSessionPayload(state);
-    const serialized = JSON.stringify(payload);
-    if (serialized === lastSaved.current) return;
+    const snapshot = { serialized: JSON.stringify(payload), request: saveRequest };
+    if (!needsSave(restored, snapshot, lastSaved.current)) return;
     const timer = setTimeout(() => {
-      lastSaved.current = serialized;
+      lastSaved.current = snapshot;
       void saveSession(payload);
     }, SESSION_SAVE_DELAY_MS);
     return () => clearTimeout(timer);
-  }, [state, restored]);
+  }, [state, restored, saveRequest]);
 
   const openRelative = useCallback(
     async (baseDir: string, path: string) => {

@@ -1494,6 +1494,51 @@ mod tests {
     }
 
     #[test]
+    fn pattern_added_by_a_launch_without_files_survives_restart() {
+        let (_dir, root, files) = fixture(&["a.md"]);
+        let empty = root.join("empty");
+        fs::create_dir(&empty).unwrap();
+        for (argv, id) in [
+            (vec!["mvm", "-w", "empty"], "main"),
+            (vec!["mvm", "-w", "-t", "design", "empty"], "spec"),
+        ] {
+            let state = app_state(&root);
+            let session = SessionFile::new(
+                vec![
+                    session_tab("main", "main", &files),
+                    session_tab("spec", "design", &[]),
+                ],
+                "main".into(),
+                vec![],
+                vec![],
+            );
+            session::save(&state.session_path, &session).unwrap();
+            let view = start(&state, &["mvm"], &root);
+            assert!(save_view(&state, &view).patterns.is_empty());
+            let launch = process_launch(&state, &args(&argv), &root).unwrap();
+            assert_eq!((launch.tab_id.as_str(), launch.files.len()), (id, 0));
+            // フロントの保存する内容は起動の前と同じでも、パターンが加わる
+            save_view(&state, &view);
+
+            let created = empty.join("new.md");
+            fs::write(&created, "# x").unwrap();
+            let restarted = app_state(&root);
+            let view = start(&restarted, &["mvm"], &root);
+            let patterns = restarted.tabs.lock().unwrap().patterns();
+            assert_eq!(patterns.len(), 1);
+            assert_eq!((&patterns[0].base, patterns[0].tab.as_str()), (&empty, id));
+            let owners: Vec<&str> = view
+                .tabs
+                .iter()
+                .filter(|tab| tab.file_ids.contains(&file_id(&created)))
+                .map(|tab| tab.id.as_str())
+                .collect();
+            assert_eq!(owners, [id]);
+            fs::remove_file(&created).unwrap();
+        }
+    }
+
+    #[test]
     fn legacy_session_keeps_patterns_and_history_in_main() {
         let (_dir, root, files) = fixture(&["old.md", "new.md"]);
         let state = app_state(&root);
