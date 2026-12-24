@@ -9,7 +9,7 @@ import { TabBar } from "./components/TabBar";
 import { VIEWER_SCROLL_ID } from "./components/TocPanel";
 import { Viewer } from "./components/Viewer";
 import type { FileId, OpenedFile, TabId } from "./domain/types";
-import { closeFile, closeTab, getStartup, onFileChanged, onOpenFiles, openPaths, readBytes, readMarkdown, saveSession } from "./lib/ipc";
+import { closeFiles, closeTab, getStartup, onFileChanged, onOpenFiles, openPaths, readBytes, readMarkdown, saveSession } from "./lib/ipc";
 import { toSessionPayload } from "./lib/session";
 import { useScrollMemory } from "./lib/scrollMemory";
 import { useSettings } from "./lib/settings";
@@ -30,7 +30,7 @@ export const App = () => {
   const [dragging, setDragging] = useState(false);
   // 文書内検索。focusSeq は Ctrl+F のたびに増やし、開いたままでも入力欄へフォーカスを戻す
   const [find, setFind] = useState({ open: false, focusSeq: 0, query: "" });
-  // 起動処理やドロップの失敗を、表示領域の上に知らせる (描画中の例外は ErrorBoundary が扱う)
+  // ファイル操作や起動処理の失敗を、表示領域の上に知らせる
   const [appError, setAppError] = useState<string | null>(null);
   // 非同期のコールバックから、最新のアクティブなタブとタブ一覧を参照する
   const stateRef = useRef(state);
@@ -73,13 +73,38 @@ export const App = () => {
   }, []);
 
   const openFiles = useCallback(
-    (files: OpenedFile[], tabId?: TabId) => {
+    (files: OpenedFile[], tabId: TabId, select = true) => {
       if (files.length === 0) return;
       track(files);
-      dispatch({ type: "filesOpened", files, tabId });
+      dispatch({ type: "filesOpened", files, tabId, select });
       for (const file of files) void load(file.id);
     },
     [load, track],
+  );
+
+  const pendingOpens = useRef(new Map<TabId, Set<Promise<OpenedFile[]>>>());
+  const closingTabs = useRef(new Set<TabId>());
+  const openIntoTab = useCallback(
+    async (baseDir: string, paths: string[], recursive: boolean, tabId: TabId, select = true) => {
+      if (closingTabs.current.has(tabId)) return null;
+      const request = openPaths(baseDir, paths, recursive, tabId);
+      let pending = pendingOpens.current.get(tabId);
+      if (pending === undefined) {
+        pending = new Set();
+        pendingOpens.current.set(tabId, pending);
+      }
+      pending.add(request);
+      try {
+        const files = await request;
+        if (closingTabs.current.has(tabId)) return null;
+        openFiles(files, tabId, select);
+        return files;
+      } finally {
+        pending.delete(request);
+        if (pending.size === 0) pendingOpens.current.delete(tabId);
+      }
+    },
+    [openFiles],
   );
 
   useEffect(() => {
@@ -102,6 +127,7 @@ export const App = () => {
     const setup = async () => {
       await register("ファイルを開くイベントの登録", () =>
         onOpenFiles((event) => {
+          if (closingTabs.current.has(event.tabId)) return;
           track(event.files);
           // --tab だけを指定した起動など、ファイルが空でもタブの作成と選択は反映する
           dispatch({ type: "filesOpened", files: event.files, tabId: event.tabId, select: event.select });
@@ -124,7 +150,7 @@ export const App = () => {
               // ディレクトリのドロップは配下の Markdown を再帰的に開く
               const tabId = stateRef.current.activeTabId;
               try {
-                openFiles(await openPaths("/", event.payload.paths, true, tabId), tabId);
+                await openIntoTab("/", event.payload.paths, true, tabId);
               } catch (error) {
                 setAppError(`ドロップしたファイルを開けません: ${errorMessage(error)}`);
               }
@@ -159,7 +185,7 @@ export const App = () => {
       disposed = true;
       for (const unlisten of unlisteners) unlisten();
     };
-  }, [load, openFiles, track]);
+  }, [load, openFiles, openIntoTab, track]);
 
   // 復元が終わる前に保存すると、保存済みセッションを空の状態で上書きしてしまう
   const lastSaved = useRef("");
@@ -179,9 +205,9 @@ export const App = () => {
     async (baseDir: string, path: string) => {
       // await 中にタブが切り替わっても、Rust に渡したタブと同じタブへ追加する
       const tabId = stateRef.current.activeTabId;
-      openFiles(await openPaths(baseDir, [path], false, tabId), tabId);
+      await openIntoTab(baseDir, [path], false, tabId);
     },
-    [openFiles],
+    [openIntoTab],
   );
 
   const pickAndOpen = useCallback(
@@ -194,9 +220,9 @@ export const App = () => {
       if (selected === null) return;
       const paths = Array.isArray(selected) ? selected : [selected];
       const tabId = stateRef.current.activeTabId;
-      openFiles(await openPaths("/", paths, true, tabId), tabId);
+      await openIntoTab("/", paths, true, tabId);
     },
-    [openFiles],
+    [openIntoTab],
   );
 
   const toggleSidebar = useCallback(() => updateSettings((current) => ({ ...current, sidebarOpen: !current.sidebarOpen })), [updateSettings]);
@@ -240,35 +266,69 @@ export const App = () => {
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [toggleSidebar]);
 
-  const close = useCallback(async (id: FileId) => {
+  const close = useCallback(async (ids: FileId[]) => {
     const tabId = stateRef.current.activeTabId;
-    dispatch({ type: "fileClosed", id, tabId });
-    await closeFile(tabId, id);
+    dispatch({ type: "filesClosed", ids, tabId });
+    await closeFiles(tabId, ids);
+  }, []);
+
+  // タブ一覧に反映されるまで名前を予約する
+  const pendingTabIds = useRef(new Set<TabId>());
+  useEffect(() => {
+    for (const { id } of state.tabs) pendingTabIds.current.delete(id);
+  }, [state.tabs]);
+
+  const reserveTabId = useCallback((): TabId => {
+    const { tabs } = stateRef.current;
+    const used = new Set([...pendingTabIds.current, ...tabs.flatMap(({ id, title }) => [id, title])]);
+    let n = tabs.length + 1;
+    while (used.has(`タブ ${n}`) || closingTabs.current.has(`タブ ${n}` as TabId)) n += 1;
+    const id = `タブ ${n}` as TabId;
+    pendingTabIds.current.add(id);
+    return id;
   }, []);
 
   const addTab = useCallback(() => {
-    const used = new Set(stateRef.current.tabs.map((candidate) => candidate.id));
-    let n = used.size + 1;
-    while (used.has(`タブ ${n}` as TabId)) n += 1;
-    dispatch({ type: "tabCreated", id: `タブ ${n}` as TabId });
-  }, []);
+    dispatch({ type: "tabCreated", id: reserveTabId() });
+  }, [reserveTabId]);
+
+  const openFromSidebar = useCallback(
+    async (paths: string[], existingTabId?: TabId) => {
+      const tabId = existingTabId ?? reserveTabId();
+      const action = existingTabId === undefined ? "新規タブで開く" : "別のタブへ追加";
+      let opened = false;
+      try {
+        const files = await openIntoTab("/", paths, false, tabId, existingTabId === undefined);
+        if (files === null) return;
+        opened = files.length > 0;
+        const unavailable = paths.length - files.length;
+        if (unavailable > 0) setAppError(`${action}: ${unavailable} 件のファイルを開けませんでした。`);
+      } catch (error) {
+        if (!closingTabs.current.has(tabId)) setAppError(`${action}: ${errorMessage(error)}`);
+      } finally {
+        if (existingTabId === undefined && !opened) pendingTabIds.current.delete(tabId);
+      }
+    },
+    [openIntoTab, reserveTabId],
+  );
 
   const removeTab = useCallback(async (id: TabId) => {
     // 最後の1つは閉じない (reducer も同じ判定)
-    if (stateRef.current.tabs.length <= 1) return;
+    if (stateRef.current.tabs.length <= 1 || closingTabs.current.has(id)) return;
+    closingTabs.current.add(id);
     dispatch({ type: "tabClosed", id });
-    await closeTab(id);
-  }, []);
 
-  // Rust が所属を管理するため、別のタブへの追加も open_paths を経由する
-  const addToTab = useCallback(
-    async (path: string, tabId: TabId) => {
-      const files = await openPaths("/", [path], false, tabId);
-      track(files);
-      dispatch({ type: "filesOpened", files, tabId, select: false });
-    },
-    [track],
-  );
+    try {
+      // open_paths は応答前に Rust 側の所属を変更する。すべて終わってから解除する。
+      const pending = pendingOpens.current.get(id);
+      if (pending !== undefined) await Promise.allSettled(pending);
+      await closeTab(id);
+    } catch (error) {
+      setAppError(`タブを閉じられませんでした: ${errorMessage(error)}`);
+    } finally {
+      closingTabs.current.delete(id);
+    }
+  }, []);
 
   const tab = state.tabs.find((candidate) => candidate.id === state.activeTabId) ?? state.tabs[0];
   if (tab === undefined) return null;
@@ -279,10 +339,11 @@ export const App = () => {
       <Sidebar
         tab={tab}
         otherTabs={state.tabs.filter((candidate) => candidate.id !== tab.id)}
-        onAddToTab={(path, tabId) => void addToTab(path, tabId)}
+        onAddToTab={(paths, tabId) => void openFromSidebar(paths, tabId)}
+        onOpenInNewTab={(paths) => void openFromSidebar(paths)}
         files={state.files}
         onSelect={(id) => dispatch({ type: "fileSelected", id })}
-        onClose={(id) => void close(id)}
+        onClose={(ids) => void close(ids)}
         onOpenFiles={() => void pickAndOpen(false)}
         onOpenFolder={() => void pickAndOpen(true)}
         open={settings.sidebarOpen}

@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 
 type Key = (String, PathBuf);
 
-/// 閉じた履歴の上限。任意の `tab_id` で `close_file` を呼べるため、上限がないとセッションが際限なく増える。
+/// 閉じた履歴の上限。任意の `tab_id` で `close_files` を呼べるため、上限がないとセッションが際限なく増える。
 /// 超えたら古いものから捨てる (捨てたファイルは監視パターンが再び開きうる)
 pub const MAX_CLOSED_FILES: usize = 1000;
 

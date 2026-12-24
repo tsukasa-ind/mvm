@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { assertNever, type FileEntry, type FileId, type Tab, type TabId } from "../domain/types";
 import { searchFiles } from "../lib/search";
 import { buildTree, type TreeNode } from "../lib/tree";
@@ -7,15 +7,29 @@ type Props = {
   tab: Tab;
   /** 「別のタブへ追加」の宛先 */
   otherTabs: Tab[];
-  onAddToTab: (path: string, tabId: TabId) => void;
+  onAddToTab: (paths: string[], tabId: TabId) => void;
+  onOpenInNewTab: (paths: string[]) => void;
   files: Record<FileId, FileEntry>;
   onSelect: (id: FileId) => void;
-  onClose: (id: FileId) => void;
+  onClose: (ids: FileId[]) => void;
   onOpenFiles: () => void;
   onOpenFolder: () => void;
   open: boolean;
   /** 非表示の間に Ctrl+K が押されたとき、表示に切り替える */
   onRequestOpen: () => void;
+};
+
+type FolderNode = Extract<TreeNode, { kind: "dir" }>;
+type MenuTarget = string | FolderNode;
+
+const folderFileIds = (folder: FolderNode): FileId[] => {
+  const ids: FileId[] = [];
+  const collect = (node: TreeNode) => {
+    if (node.kind === "file") ids.push(node.id);
+    else node.children.forEach(collect);
+  };
+  collect(folder);
+  return ids;
 };
 
 type ViewMode = "flat" | "tree";
@@ -54,6 +68,17 @@ type RowProps = {
   onContextMenu: (event: React.MouseEvent) => void;
 };
 
+const CloseRowButton = ({ name, onClick }: { name: string; onClick: () => void }) => (
+  <button
+    type="button"
+    aria-label={`${name} を閉じる`}
+    onClick={onClick}
+    className="absolute top-1/2 right-2 hidden -translate-y-1/2 rounded px-1 text-neutral-500 hover:bg-neutral-300 group-focus-within:block group-hover:block dark:hover:bg-neutral-700"
+  >
+    ×
+  </button>
+);
+
 const FileRow = ({ entry, active, depth, onSelect, onClose, onContextMenu }: RowProps) => (
   <li className="group relative" onContextMenu={onContextMenu}>
     <button
@@ -68,25 +93,28 @@ const FileRow = ({ entry, active, depth, onSelect, onClose, onContextMenu }: Row
       <span className="truncate">{entry.file.name}</span>
       <span className="shrink-0 text-xs text-neutral-500">{statusMark(entry)}</span>
     </button>
-    <button
-      type="button"
-      aria-label={`${entry.file.name} を閉じる`}
-      onClick={onClose}
-      className="absolute top-1/2 right-2 hidden -translate-y-1/2 rounded px-1 text-neutral-500 hover:bg-neutral-300 group-hover:block dark:hover:bg-neutral-700"
-    >
-      ×
-    </button>
+    <CloseRowButton name={entry.file.name} onClick={onClose} />
   </li>
 );
 
-export const Sidebar = ({ tab, otherTabs, onAddToTab, files, onSelect, onClose, onOpenFiles, onOpenFolder, open, onRequestOpen }: Props) => {
+export const Sidebar = ({ tab, otherTabs, onAddToTab, onOpenInNewTab, files, onSelect, onClose, onOpenFiles, onOpenFolder, open, onRequestOpen }: Props) => {
   const [view, setView] = useState<ViewMode>(readViewMode);
   const [query, setQuery] = useState("");
   const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(new Set());
   const searchRef = useRef<HTMLInputElement>(null);
-  const [menu, setMenu] = useState<{ x: number; y: number; path: string } | null>(null);
+  const menuRef = useRef<HTMLUListElement>(null);
+  const [menu, setMenu] = useState<{ x: number; y: number; target: MenuTarget; tabId: TabId } | null>(null);
 
-  // メニューは外側のクリック、Esc、スクロールで閉じる
+  useLayoutEffect(() => {
+    const element = menuRef.current;
+    if (menu === null || element === null) return;
+    const { clientWidth, clientHeight } = document.documentElement;
+    const { width, height } = element.getBoundingClientRect();
+    element.style.left = `${Math.max(0, Math.min(menu.x, clientWidth - width))}px`;
+    element.style.top = `${Math.max(0, Math.min(menu.y, clientHeight - height))}px`;
+  }, [menu, tab.id, otherTabs.length]);
+
+  // メニューはクリック、Esc、ウィンドウのフォーカス喪失やサイズ変更で閉じる
   useEffect(() => {
     if (menu === null) return;
     const dismiss = () => setMenu(null);
@@ -96,10 +124,12 @@ export const Sidebar = ({ tab, otherTabs, onAddToTab, files, onSelect, onClose, 
     window.addEventListener("click", dismiss);
     window.addEventListener("keydown", onKey);
     window.addEventListener("blur", dismiss);
+    window.addEventListener("resize", dismiss);
     return () => {
       window.removeEventListener("click", dismiss);
       window.removeEventListener("keydown", onKey);
       window.removeEventListener("blur", dismiss);
+      window.removeEventListener("resize", dismiss);
     };
   }, [menu]);
 
@@ -139,6 +169,21 @@ export const Sidebar = ({ tab, otherTabs, onAddToTab, files, onSelect, onClose, 
       return next;
     });
 
+  const showMenu = (event: React.MouseEvent, target: MenuTarget) => {
+    event.preventDefault();
+    setMenu({ x: event.clientX, y: event.clientY, target, tabId: tab.id });
+  };
+
+  const pathsFor = (target: MenuTarget): string[] => {
+    if (typeof target === "string") return [target];
+    const paths: string[] = [];
+    for (const id of folderFileIds(target)) {
+      const entry = files[id];
+      if (entry !== undefined) paths.push(entry.file.path);
+    }
+    return paths;
+  };
+
   const renderRow = (id: FileId, depth: number) => {
     const entry = files[id];
     return entry === undefined ? null : (
@@ -148,13 +193,8 @@ export const Sidebar = ({ tab, otherTabs, onAddToTab, files, onSelect, onClose, 
         active={id === tab.activeFileId}
         depth={depth}
         onSelect={() => onSelect(id)}
-        onClose={() => onClose(id)}
-        onContextMenu={(event) => {
-          // 追加先のタブがないときは、既定のメニューを残す
-          if (otherTabs.length === 0) return;
-          event.preventDefault();
-          setMenu({ x: event.clientX, y: event.clientY, path: entry.file.path });
-        }}
+        onClose={() => onClose([id])}
+        onContextMenu={(event) => showMenu(event, entry.file.path)}
       />
     );
   };
@@ -165,24 +205,28 @@ export const Sidebar = ({ tab, otherTabs, onAddToTab, files, onSelect, onClose, 
       const open = !collapsed.has(node.path);
       return (
         <li key={`dir:${node.path}`}>
-          <button
-            type="button"
-            onClick={() => toggleDir(node.path)}
-            aria-expanded={open}
-            style={{ paddingLeft: `${0.75 + depth * 0.75}rem` }}
-            className="flex w-full items-center gap-1 truncate py-1 pr-2 text-left text-sm text-neutral-600 hover:bg-neutral-100 dark:text-neutral-400 dark:hover:bg-neutral-800/60"
-          >
-            <svg aria-hidden viewBox="0 0 12 12" className={`size-3 shrink-0 ${open ? "rotate-90" : ""}`}>
-              <path d="M4.5 2.5 8 6l-3.5 3.5" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
-            </svg>
-            <span className="truncate">{node.name}</span>
-          </button>
+          <div className="group relative" onContextMenu={(event) => showMenu(event, node)}>
+            <button
+              type="button"
+              onClick={() => toggleDir(node.path)}
+              aria-expanded={open}
+              style={{ paddingLeft: `${0.75 + depth * 0.75}rem` }}
+              className="flex w-full items-center gap-1 truncate py-1 pr-8 text-left text-sm text-neutral-600 hover:bg-neutral-100 dark:text-neutral-400 dark:hover:bg-neutral-800/60"
+            >
+              <svg aria-hidden viewBox="0 0 12 12" className={`size-3 shrink-0 ${open ? "rotate-90" : ""}`}>
+                <path d="M4.5 2.5 8 6l-3.5 3.5" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+              </svg>
+              <span className="truncate">{node.name}</span>
+            </button>
+            <CloseRowButton name={node.name} onClick={() => onClose(folderFileIds(node))} />
+          </div>
           {open && <ul>{renderNodes(node.children, depth + 1)}</ul>}
         </li>
       );
     });
 
   const searching = query.trim() !== "";
+  const menuFolder = typeof menu?.target === "object" ? menu.target : null;
 
   return (
     <nav
@@ -264,24 +308,46 @@ export const Sidebar = ({ tab, otherTabs, onAddToTab, files, onSelect, onClose, 
           <ul>{view === "tree" ? renderNodes(tree, 0) : tab.fileIds.map((id) => renderRow(id, 0))}</ul>
         )}
       </div>
-      {menu !== null && (
+      {menu !== null && menu.tabId === tab.id && (
         <ul
+          ref={menuRef}
           role="menu"
-          style={{ left: menu.x, top: menu.y }}
-          className="fixed z-50 min-w-40 rounded border border-neutral-300 bg-white py-1 text-sm shadow-lg dark:border-neutral-700 dark:bg-neutral-900"
+          className="fixed z-50 max-h-screen w-max max-w-[100vw] min-w-[min(10rem,100vw)] overflow-y-auto rounded border border-neutral-300 bg-white py-1 text-sm shadow-lg dark:border-neutral-700 dark:bg-neutral-900"
         >
+          <li role="none">
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => onOpenInNewTab(pathsFor(menu.target))}
+              className="block w-full truncate px-3 py-1.5 text-left hover:bg-neutral-100 dark:hover:bg-neutral-800"
+            >
+              新規タブで開く
+            </button>
+          </li>
           {otherTabs.map((other) => (
             <li key={other.id} role="none">
               <button
                 type="button"
                 role="menuitem"
-                onClick={() => onAddToTab(menu.path, other.id)}
+                onClick={() => onAddToTab(pathsFor(menu.target), other.id)}
                 className="block w-full truncate px-3 py-1.5 text-left hover:bg-neutral-100 dark:hover:bg-neutral-800"
               >
                 {`「${other.title}」タブへ追加`}
               </button>
             </li>
           ))}
+          {menuFolder !== null && (
+            <li role="none">
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => onClose(folderFileIds(menuFolder))}
+                className="block w-full truncate px-3 py-1.5 text-left hover:bg-neutral-100 dark:hover:bg-neutral-800"
+              >
+                フォルダを閉じる
+              </button>
+            </li>
+          )}
         </ul>
       )}
     </nav>

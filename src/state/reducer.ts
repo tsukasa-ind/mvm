@@ -8,7 +8,7 @@ export type Action =
   | { type: "fileMissing"; id: FileId }
   | { type: "fileFailed"; id: FileId; message: string }
   | { type: "fileSelected"; id: FileId }
-  | { type: "fileClosed"; id: FileId; tabId: TabId }
+  | { type: "filesClosed"; ids: FileId[]; tabId: TabId }
   | { type: "tabCreated"; id: TabId }
   | { type: "tabSelected"; id: TabId }
   | { type: "tabClosed"; id: TabId };
@@ -78,15 +78,21 @@ export const reducer = (state: AppState, action: Action): AppState => {
     }
     case "fileSelected":
       return updateTab(state, state.activeTabId, (tab) => (tab.fileIds.includes(action.id) ? { ...tab, activeFileId: action.id } : tab));
-    case "fileClosed": {
-      const tabs = state.tabs.map((tab) => {
-        if (tab.id !== action.tabId) return tab;
-        const index = tab.fileIds.indexOf(action.id);
-        if (index < 0) return tab;
-        const fileIds = tab.fileIds.filter((id) => id !== action.id);
-        const activeFileId = tab.activeFileId === action.id ? (fileIds[Math.min(index, fileIds.length - 1)] ?? null) : tab.activeFileId;
-        return { ...tab, fileIds, activeFileId };
-      });
+    case "filesClosed": {
+      const index = state.tabs.findIndex((tab) => tab.id === action.tabId);
+      const tab = state.tabs[index];
+      if (tab === undefined) return state;
+      const closed = new Set(action.ids);
+      const fileIds: FileId[] = [];
+      let activeIndex = -1;
+      for (const id of tab.fileIds) {
+        if (!closed.has(id)) fileIds.push(id);
+        else if (id === tab.activeFileId) activeIndex = fileIds.length;
+      }
+      if (fileIds.length === tab.fileIds.length) return state;
+      const activeFileId = activeIndex < 0 ? tab.activeFileId : (fileIds[Math.min(activeIndex, fileIds.length - 1)] ?? null);
+      const tabs = state.tabs.slice();
+      tabs[index] = { ...tab, fileIds, activeFileId };
       return { ...state, tabs, files: pruneFiles(tabs, state.files) };
     }
     case "tabCreated":

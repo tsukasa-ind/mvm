@@ -94,7 +94,7 @@ enum Origin {
 
 impl AppState {
     /// ファイルをタブに加えて登録し、親ディレクトリを監視する。画像の asset protocol の許可は `resolve_markdown_image` が画像ごとに行う。
-    /// タブの所属の変更・登録・監視を `tabs` のロック内で行い、同時の登録や `close_file` / `close_tab` と直列化する。
+    /// タブの所属の変更・登録・監視を `tabs` のロック内で行い、同時の登録や `close_files` / `close_tab` と直列化する。
     /// `Origin::Pattern` で、加える対象でなくなっていれば None。
     fn register(&self, path: &Path, tab: &str, origin: Origin) -> Option<OpenedFile> {
         let mut tabs = self.tabs.lock().unwrap();
@@ -151,13 +151,15 @@ impl AppState {
     }
 
     /// `tab_id` からファイルを外す。どのタブも持たなくなったときだけ、登録と監視を解除する。
-    fn close_file(&self, tab_id: &str, id: &str) {
-        let Some(path) = self.registry.get(id) else {
-            return;
-        };
+    fn close_files(&self, tab_id: &str, ids: &[String]) {
         let mut tabs = self.tabs.lock().unwrap();
-        if tabs.close_file(tab_id, &path) {
-            self.release(id);
+        for id in ids {
+            let Some(path) = self.registry.get(id) else {
+                continue;
+            };
+            if tabs.close_file(tab_id, &path) {
+                self.release(id);
+            }
         }
     }
 
@@ -473,8 +475,8 @@ fn read_bytes(state: State<'_, AppState>, id: String) -> Result<tauri::ipc::Resp
 
 /// `tab_id` からファイルを外す。どのタブも持たなくなったときだけ、登録と監視を解除する。
 #[tauri::command]
-fn close_file(state: State<'_, AppState>, tab_id: String, id: String) {
-    state.close_file(&tab_id, &id);
+fn close_files(state: State<'_, AppState>, tab_id: String, ids: Vec<String>) {
+    state.close_files(&tab_id, &ids);
 }
 
 /// タブを閉じる。タブの監視パターンと閉じた履歴を消し、どのタブも持たなくなったファイルを解除する。
@@ -572,7 +574,7 @@ pub fn run() {
             read_markdown,
             read_bytes,
             resolve_markdown_image,
-            close_file,
+            close_files,
             close_tab,
             save_session
         ])
@@ -620,18 +622,25 @@ mod tests {
     }
 
     #[test]
-    fn registering_the_same_file_twice_watches_once() {
-        let (_dir, root, files) = fixture(&["a.md"]);
+    fn closing_files_releases_only_files_owned_by_no_other_tab() {
+        let (_dir, root, files) = fixture(&["shared.md", "only-a.md"]);
         let state = app_state(&root);
-        let first = state.register(&files[0], "a", Origin::Explicit).unwrap();
-        let second = state.register(&files[0], "b", Origin::Explicit).unwrap();
-        assert_eq!(first, second);
+        let shared = state.register(&files[0], "a", Origin::Explicit).unwrap();
+        assert_eq!(
+            state.register(&files[0], "b", Origin::Explicit).unwrap(),
+            shared
+        );
+        let only_a = state.register(&files[1], "a", Origin::Explicit).unwrap();
+        assert_eq!(state.watcher.entry(&root), Some((2, false)));
+
+        state.close_files("a", &[shared.id.clone(), only_a.id.clone()]);
+        assert_eq!(state.registry.get(&only_a.id), None);
+        assert_eq!(state.registry.get(&shared.id), Some(files[0].clone()));
         assert_eq!(state.watcher.entry(&root), Some((1, false)));
-        state.close_file("a", &first.id);
-        assert_eq!(state.watcher.entry(&root), Some((1, false)));
-        state.close_file("b", &first.id);
+
+        state.close_files("b", std::slice::from_ref(&shared.id));
+        assert_eq!(state.registry.get(&shared.id), None);
         assert_eq!(state.watcher.entry(&root), None);
-        assert_eq!(state.registry.get(&first.id), None);
     }
 
     #[test]
