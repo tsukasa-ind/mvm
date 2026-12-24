@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { assertNever, type FileEntry, type FileId, type Tab, type TabId } from "../domain/types";
 import { searchFiles } from "../lib/search";
 import { buildTree, type TreeNode } from "../lib/tree";
@@ -102,9 +102,19 @@ export const Sidebar = ({ tab, otherTabs, onAddToTab, onOpenInNewTab, files, onS
   const [query, setQuery] = useState("");
   const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(new Set());
   const searchRef = useRef<HTMLInputElement>(null);
+  const menuRef = useRef<HTMLUListElement>(null);
   const [menu, setMenu] = useState<{ x: number; y: number; target: MenuTarget; tabId: TabId } | null>(null);
 
-  // メニューは外側のクリック、Esc、スクロールで閉じる
+  useLayoutEffect(() => {
+    const element = menuRef.current;
+    if (menu === null || element === null) return;
+    const { clientWidth, clientHeight } = document.documentElement;
+    const { width, height } = element.getBoundingClientRect();
+    element.style.left = `${Math.max(0, Math.min(menu.x, clientWidth - width))}px`;
+    element.style.top = `${Math.max(0, Math.min(menu.y, clientHeight - height))}px`;
+  }, [menu, tab.id, otherTabs.length]);
+
+  // メニューはクリック、Esc、ウィンドウのフォーカス喪失やサイズ変更で閉じる
   useEffect(() => {
     if (menu === null) return;
     const dismiss = () => setMenu(null);
@@ -114,10 +124,12 @@ export const Sidebar = ({ tab, otherTabs, onAddToTab, onOpenInNewTab, files, onS
     window.addEventListener("click", dismiss);
     window.addEventListener("keydown", onKey);
     window.addEventListener("blur", dismiss);
+    window.addEventListener("resize", dismiss);
     return () => {
       window.removeEventListener("click", dismiss);
       window.removeEventListener("keydown", onKey);
       window.removeEventListener("blur", dismiss);
+      window.removeEventListener("resize", dismiss);
     };
   }, [menu]);
 
@@ -298,9 +310,9 @@ export const Sidebar = ({ tab, otherTabs, onAddToTab, onOpenInNewTab, files, onS
       </div>
       {menu !== null && menu.tabId === tab.id && (
         <ul
+          ref={menuRef}
           role="menu"
-          style={{ left: menu.x, top: menu.y }}
-          className="fixed z-50 min-w-40 rounded border border-neutral-300 bg-white py-1 text-sm shadow-lg dark:border-neutral-700 dark:bg-neutral-900"
+          className="fixed z-50 max-h-screen w-max max-w-[100vw] min-w-[min(10rem,100vw)] overflow-y-auto rounded border border-neutral-300 bg-white py-1 text-sm shadow-lg dark:border-neutral-700 dark:bg-neutral-900"
         >
           <li role="none">
             <button

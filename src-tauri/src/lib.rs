@@ -94,7 +94,7 @@ enum Origin {
 
 impl AppState {
     /// ファイルをタブに加えて登録し、親ディレクトリを監視する。画像の asset protocol の許可は `resolve_markdown_image` が画像ごとに行う。
-    /// タブの所属の変更・登録・監視を `tabs` のロック内で行い、同時の登録や `close_file` / `close_tab` と直列化する。
+    /// タブの所属の変更・登録・監視を `tabs` のロック内で行い、同時の登録や `close_files` / `close_tab` と直列化する。
     /// `Origin::Pattern` で、加える対象でなくなっていれば None。
     fn register(&self, path: &Path, tab: &str, origin: Origin) -> Option<OpenedFile> {
         let mut tabs = self.tabs.lock().unwrap();
