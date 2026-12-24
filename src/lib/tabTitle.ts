@@ -13,14 +13,6 @@ export const checkTabTitle = (tabs: Tab[], id: TabId, input: string): TitleCheck
   return { kind: "ok", title };
 };
 
-/** 「＋タブ」などで作るタブの名前。既存の id・title と `reserved` のどれとも重複しない */
-export const nextTabName = (tabs: Tab[], reserved: Iterable<string>): string => {
-  const used = new Set<string>([...reserved, ...tabs.flatMap(({ id, title }) => [id, title])]);
-  let n = tabs.length + 1;
-  while (used.has(`タブ ${n}`)) n += 1;
-  return `タブ ${n}`;
-};
-
 export type RenameEvent = { type: "keydown"; key: string; isComposing: boolean; keyCode: number } | { type: "blur" };
 
 /**

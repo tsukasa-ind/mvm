@@ -3,6 +3,7 @@
 //! 所属・パターン・履歴は、作成後に変わらない id をキーにする。表示名 (title) は変更でき、`--tab` の解決に使う。
 //! ファイルの実体 (`Registry`) はタブに依存せず1つで、どのタブも持たなくなったときだけ解放する。
 //! 監視パターンと閉じた履歴はタブ単位で持ち、タブを閉じると一緒に消える。
+//! 開いていないタブへの登録は拒否する。閉じた後に処理された操作が、タブやその記録を復活させないため。
 
 use crate::pattern::WatchPattern;
 use serde::Serialize;
@@ -15,7 +16,7 @@ type Key = (String, PathBuf);
 /// 超えたら古いものから捨てる (捨てたファイルは監視パターンが再び開きうる)
 pub const MAX_CLOSED_FILES: usize = 1000;
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Serialize, Clone, Debug, PartialEq, Eq)]
 pub struct TabRef {
     pub id: String,
     pub title: String,
@@ -35,7 +36,7 @@ pub enum RenameError {
 pub struct Tabs {
     /// 開いているタブ。title は重複しない
     open: Vec<TabRef>,
-    /// 閉じたタブの id。`--tab` で作るタブに再利用すると、フロントに届いていない古いタブ宛ての通知と区別できない
+    /// 閉じたタブの id。新しいタブに再利用すると、フロントに届いていない古いタブ宛ての通知と区別できない
     retired: HashSet<String>,
     /// タブが持つファイル
     members: HashSet<Key>,
@@ -70,19 +71,15 @@ impl Tabs {
         self.open.iter().any(|tab| tab.title == title)
     }
 
-    fn is_id_used(&self, id: &str) -> bool {
-        self.retired.contains(id) || self.open.iter().any(|tab| tab.id == id)
+    fn is_open(&self, id: &str) -> bool {
+        self.open.iter().any(|tab| tab.id == id)
     }
 
-    /// タブの一覧にない id で残っている、監視パターンや閉じた履歴の持ち主か。
-    fn has_records(&self, id: &str) -> bool {
-        self.patterns.iter().any(|pattern| pattern.tab == id)
-            || self.members.iter().any(|(tab, _)| tab == id)
-            || self.closed.keys().any(|(tab, _)| tab == id)
+    fn is_id_used(&self, id: &str) -> bool {
+        self.retired.contains(id) || self.is_open(id)
     }
 
     fn push(&mut self, id: &str, title: String) -> TabRef {
-        self.retired.remove(id);
         let tab = TabRef {
             id: id.to_string(),
             title,
@@ -91,7 +88,7 @@ impl Tabs {
         tab
     }
 
-    /// `id` のタブを返す。なければ `title` で作る。
+    /// セッションの復元用。`id` のタブを返す。なければ `title` で作る。
     /// `title` が空なら id を、別のタブが使っていれば番号を付けた名前を title にする。
     pub fn ensure(&mut self, id: &str, title: &str) -> TabRef {
         if let Some(tab) = self.get(id) {
@@ -109,14 +106,6 @@ impl Tabs {
         self.push(id, title)
     }
 
-    /// フロントが決めた id のタブを返す。なければ title = id で作る。id が別のタブの title なら None。
-    pub fn ensure_named_by_id(&mut self, id: &str) -> Option<TabRef> {
-        if let Some(tab) = self.get(id) {
-            return Some(tab);
-        }
-        (!self.has_title(id)).then(|| self.push(id, id.to_string()))
-    }
-
     /// title が `name` のタブを返す。なければ作る。
     /// id は `name` と同じにし、改名したタブや閉じたタブが使っていれば重複しないものを割り当てる。
     pub fn resolve_title(&mut self, name: &str) -> TabRef {
@@ -124,13 +113,20 @@ impl Tabs {
             return tab.clone();
         }
         let id = if self.is_id_used(name) {
-            numbered(name, |id| {
-                self.is_id_used(id) || self.has_title(id) || self.has_records(id)
-            })
+            numbered(name, |id| self.is_id_used(id) || self.has_title(id))
         } else {
             name.to_string()
         };
         self.push(&id, name.to_string())
+    }
+
+    /// 開いているタブの id・title のどちらとも重複しない「タブ N」を作る。
+    pub fn create_numbered(&mut self) -> TabRef {
+        let name = (self.open.len() + 1..)
+            .map(|n| format!("タブ {n}"))
+            .find(|name| !self.is_open(name) && !self.has_title(name))
+            .expect("使用済みの名前は有限");
+        self.resolve_title(&name)
     }
 
     /// title だけを変える。戻り値は、前後の空白を除いた title。
@@ -170,6 +166,9 @@ impl Tabs {
     }
 
     fn record_closed(&mut self, key: Key) {
+        if !self.is_open(&key.0) {
+            return;
+        }
         self.closed.insert(key, self.next_closed);
         self.next_closed += 1;
         if self.closed.len() > MAX_CLOSED_FILES {
@@ -188,10 +187,14 @@ impl Tabs {
         self.patterns.clone()
     }
 
-    /// 明示的に開いたものとして、タブに加え、そのタブの閉じた履歴から外す。
-    pub fn add_member(&mut self, tab: &str, path: &Path) {
+    /// 明示的に開いたものとして、タブに加え、そのタブの閉じた履歴から外す。タブが開いていなければ false。
+    pub fn add_member(&mut self, tab: &str, path: &Path) -> bool {
+        if !self.is_open(tab) {
+            return false;
+        }
         self.closed.remove(&key(tab, path));
         self.members.insert(key(tab, path));
+        true
     }
 
     pub fn is_referenced(&self, path: &Path) -> bool {
@@ -212,7 +215,7 @@ impl Tabs {
         true
     }
 
-    /// パターンを `tab` のものとして登録する。同じ (パターン, タブ) が既にあれば false。
+    /// パターンを `tab` のものとして登録する。同じ (パターン, タブ) が既にあるか、タブが開いていなければ false。
     #[cfg(test)]
     pub fn add_pattern(&mut self, tab: &str, pattern: WatchPattern) -> bool {
         self.add_pattern_with(tab, pattern, |_| Ok::<(), ()>(()))
@@ -221,7 +224,7 @@ impl Tabs {
 
     /// 新しいパターンなら `watch` で監視を始め、成功したときだけ `tab` のものとして登録する。
     /// 監視に失敗したパターンを登録すると、タブを閉じたときの `unwatch_dir` が他の用途の参照数を減らすため。
-    /// 同じ (パターン, タブ) が既にあれば `watch` を呼ばずに Ok(false)。
+    /// 同じ (パターン, タブ) が既にあるか、タブが開いていなければ、`watch` を呼ばずに Ok(false)。
     pub fn add_pattern_with<E>(
         &mut self,
         tab: &str,
@@ -229,7 +232,7 @@ impl Tabs {
         watch: impl FnOnce(&WatchPattern) -> Result<(), E>,
     ) -> Result<bool, E> {
         pattern.tab = tab.to_string();
-        if self.patterns.contains(&pattern) {
+        if !self.is_open(tab) || self.patterns.contains(&pattern) {
             return Ok(false);
         }
         watch(&pattern)?;
@@ -237,17 +240,22 @@ impl Tabs {
         Ok(true)
     }
 
-    /// タブからファイルを外し、閉じた履歴に記録する。どのタブも持たなくなったら true。
+    /// タブからファイルを外し、閉じた履歴に記録する。どのタブも持たなくなったら true。タブが開いていなければ何もしない。
     pub fn close_file(&mut self, tab: &str, path: &Path) -> bool {
+        if !self.is_open(tab) {
+            return false;
+        }
         self.members.remove(&key(tab, path));
         self.record_closed(key(tab, path));
         !self.is_referenced(path)
     }
 
-    /// タブを一覧から外し、パターンと履歴を消す。戻り値は、消したパターンと、どのタブも持たなくなったファイル。
+    /// タブを一覧から外して id を再利用禁止にし、パターンと履歴を消す。戻り値は、消したパターンと、どのタブも持たなくなったファイル。
     pub fn close_tab(&mut self, tab: &str) -> (Vec<WatchPattern>, Vec<PathBuf>) {
-        self.open.retain(|open| open.id != tab);
-        self.retired.insert(tab.to_string());
+        if self.is_open(tab) {
+            self.open.retain(|open| open.id != tab);
+            self.retired.insert(tab.to_string());
+        }
         let (removed, kept): (Vec<_>, Vec<_>) = std::mem::take(&mut self.patterns)
             .into_iter()
             .partition(|pattern| pattern.tab == tab);
@@ -311,6 +319,14 @@ mod tests {
         }
     }
 
+    fn open_tabs(ids: &[&str]) -> Tabs {
+        let mut tabs = Tabs::default();
+        for id in ids {
+            tabs.ensure(id, id);
+        }
+        tabs
+    }
+
     #[test]
     fn title_resolves_to_the_same_tab_until_renamed() {
         let mut tabs = Tabs::default();
@@ -327,12 +343,36 @@ mod tests {
     }
 
     #[test]
-    fn numbered_id_skips_titles_and_leftover_records() {
-        let mut tabs = Tabs::default();
+    fn numbered_id_skips_ids_and_titles() {
+        let mut tabs = open_tabs(&["spec-3"]);
         tabs.ensure("spec", "design");
         tabs.ensure("other", "spec-2");
-        tabs.add_pattern("spec-3", pattern("/d"));
         assert_eq!(tabs.resolve_title("spec"), tab("spec-4", "spec"));
+    }
+
+    #[test]
+    fn numbered_tab_avoids_open_ids_and_titles_and_never_reuses_a_closed_id() {
+        let mut tabs = open_tabs(&["main"]);
+        assert_eq!(tabs.create_numbered(), tab("タブ 2", "タブ 2"));
+        tabs.rename("タブ 2", "design").unwrap();
+        tabs.rename("main", "タブ 3").unwrap();
+        assert_eq!(tabs.create_numbered(), tab("タブ 4", "タブ 4"));
+        tabs.close_tab("タブ 4");
+        assert_eq!(tabs.create_numbered(), tab("タブ 4-2", "タブ 4"));
+    }
+
+    #[test]
+    fn registrations_for_a_closed_tab_are_rejected() {
+        let mut tabs = open_tabs(&["a", "b"]);
+        let path = Path::new("/d/a.md");
+        tabs.close_tab("a");
+        assert!(!tabs.add_member("a", path));
+        assert!(!tabs.add_pattern("a", pattern("/d")));
+        assert!(!tabs.close_file("a", path));
+        tabs.restore_closed([("a".to_string(), path.to_path_buf())]);
+        assert_eq!(tabs.open, vec![tab("b", "b")]);
+        assert!(!tabs.is_referenced(path));
+        assert!(tabs.patterns().is_empty() && tabs.closed().is_empty());
     }
 
     #[test]
@@ -375,15 +415,11 @@ mod tests {
         assert_eq!(tabs.ensure("b", "x"), tab("b", "x-2"));
         assert_eq!(tabs.ensure("c", " "), tab("c", "c"));
         assert_eq!(tabs.ensure("a", "ignored"), tab("a", "x"));
-        // フロントが決めた id は、別のタブの title と重複すると使えない
-        assert_eq!(tabs.ensure_named_by_id("x"), None);
-        assert_eq!(tabs.ensure_named_by_id("d"), Some(tab("d", "d")));
-        assert_eq!(tabs.ensure_named_by_id("a"), Some(tab("a", "x")));
     }
 
     #[test]
     fn same_pattern_registers_once_per_tab() {
-        let mut tabs = Tabs::default();
+        let mut tabs = open_tabs(&["a", "b", "c"]);
         assert!(tabs.add_pattern("a", pattern("/d")));
         assert!(!tabs.add_pattern("a", pattern("/d")));
         assert!(tabs.add_pattern("b", pattern("/d")));
@@ -392,7 +428,7 @@ mod tests {
 
     #[test]
     fn file_is_released_only_when_no_tab_holds_it() {
-        let mut tabs = Tabs::default();
+        let mut tabs = open_tabs(&["a", "b", "c"]);
         let path = Path::new("/d/a.md");
         tabs.add_member("a", path);
         tabs.add_member("b", path);
@@ -404,7 +440,7 @@ mod tests {
 
     #[test]
     fn closed_file_is_not_added_back_by_the_pattern_of_that_tab() {
-        let mut tabs = Tabs::default();
+        let mut tabs = open_tabs(&["a", "b", "c"]);
         let path = PathBuf::from("/d/a.md");
         tabs.add_pattern("a", pattern("/d"));
         tabs.add_pattern("b", pattern("/d"));
@@ -419,7 +455,7 @@ mod tests {
 
     #[test]
     fn new_file_goes_to_every_matching_tab() {
-        let mut tabs = Tabs::default();
+        let mut tabs = open_tabs(&["a", "b", "c"]);
         tabs.add_pattern("a", pattern("/d"));
         tabs.add_pattern("b", pattern("/d"));
         tabs.add_pattern("c", pattern("/other"));
@@ -435,7 +471,7 @@ mod tests {
 
     #[test]
     fn explicit_open_clears_the_closed_entry_of_that_tab_only() {
-        let mut tabs = Tabs::default();
+        let mut tabs = open_tabs(&["a", "b", "c"]);
         let path = Path::new("/d/a.md");
         tabs.add_pattern("a", pattern("/d"));
         tabs.add_pattern("b", pattern("/d"));
@@ -448,7 +484,7 @@ mod tests {
 
     #[test]
     fn closing_a_tab_drops_its_patterns_history_and_unshared_files() {
-        let mut tabs = Tabs::default();
+        let mut tabs = open_tabs(&["a", "b", "c"]);
         let shared = Path::new("/d/shared.md");
         let own = Path::new("/d/own.md");
         tabs.add_pattern("a", pattern("/d"));
@@ -469,7 +505,7 @@ mod tests {
 
     #[test]
     fn pattern_is_registered_only_when_watch_succeeds() {
-        let mut tabs = Tabs::default();
+        let mut tabs = open_tabs(&["a", "b", "c"]);
         assert_eq!(
             tabs.add_pattern_with("a", pattern("/d"), |_| Err("ENOSPC")),
             Err("ENOSPC")
@@ -494,7 +530,7 @@ mod tests {
 
     #[test]
     fn pending_addition_is_dropped_after_the_tab_is_closed() {
-        let mut tabs = Tabs::default();
+        let mut tabs = open_tabs(&["a", "b", "c"]);
         let path = PathBuf::from("/d/new.md");
         tabs.add_pattern("a", pattern("/d"));
         assert_eq!(tabs.pending_additions(std::slice::from_ref(&path)).len(), 1);
@@ -505,7 +541,7 @@ mod tests {
 
     #[test]
     fn pending_addition_keeps_a_file_closed_in_the_meantime() {
-        let mut tabs = Tabs::default();
+        let mut tabs = open_tabs(&["a", "b", "c"]);
         let path = PathBuf::from("/d/new.md");
         tabs.add_pattern("a", pattern("/d"));
         assert_eq!(tabs.pending_additions(std::slice::from_ref(&path)).len(), 1);
@@ -519,7 +555,7 @@ mod tests {
 
     #[test]
     fn closed_history_keeps_the_most_recent_entries() {
-        let mut tabs = Tabs::default();
+        let mut tabs = open_tabs(&["a", "b", "c"]);
         let path = |i: usize| PathBuf::from(format!("/d/{i}.md"));
         tabs.restore_closed((0..MAX_CLOSED_FILES).map(|i| ("a".to_string(), path(i))));
         tabs.close_file("a", &path(MAX_CLOSED_FILES));

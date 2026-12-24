@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Tab, TabId } from "../domain/types";
-import { checkTabTitle, decideRename, nextTabName, type RenameEvent } from "./tabTitle";
+import { checkTabTitle, decideRename, type RenameEvent } from "./tabTitle";
 
 const tab = (id: string, title: string): Tab => ({ id: id as TabId, title, fileIds: [], activeFileId: null });
 const SPEC = "spec" as TabId;
@@ -21,15 +21,6 @@ describe("checkTabTitle", () => {
 
   it("title ではない id とは重複とみなさない", () => {
     expect(checkTabTitle(tabs, "main" as TabId, "spec")).toEqual({ kind: "ok", title: "spec" });
-  });
-});
-
-describe("nextTabName", () => {
-  it("既存の id・title・予約済みの名前を避ける", () => {
-    expect(nextTabName([tab("main", "main")], [])).toBe("タブ 2");
-    expect(nextTabName([tab("タブ 2", "design")], [])).toBe("タブ 3");
-    expect(nextTabName([tab("main", "タブ 2")], [])).toBe("タブ 3");
-    expect(nextTabName([tab("タブ 2", "タブ 3")], ["タブ 4"])).toBe("タブ 5");
   });
 });
 

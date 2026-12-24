@@ -9,15 +9,18 @@ type ReadErrorPayload = { kind: "missing" } | { kind: "failed"; message: string 
 
 export const getStartup = (): Promise<Startup> => invoke("get_startup");
 
-/** `recursive` はディレクトリを Markdown ファイルに展開するときの再帰指定。`tabId` のタブがなければ同じ名前で作る */
-export const openPaths = (baseDir: string, paths: string[], recursive: boolean, tabId: TabId): Promise<OpenedFile[]> =>
+/** `recursive` はディレクトリを Markdown ファイルに展開するときの再帰指定。タブが閉じられていれば null */
+export const openPaths = (baseDir: string, paths: string[], recursive: boolean, tabId: TabId): Promise<OpenedFile[] | null> =>
   invoke("open_paths", { baseDir, paths, recursive, tabId });
+
+/** 絶対パスのファイルを新しいタブで開く。開けるファイルがなければ、タブを作らずに null */
+export const openPathsInNewTab = (paths: string[]): Promise<OpenFilesEvent | null> => invoke("open_paths_in_new_tab", { paths });
 
 /** タブからファイルを外す。どのタブも持たなくなったときだけ、Rust が登録と監視を解除する */
 export const closeFiles = (tabId: TabId, ids: FileId[]): Promise<void> => invoke("close_files", { tabId, ids });
 
-/** `title` のタブを返す。なければ Rust が作り、`--tab` で作る場合と同じ規則で id を割り当てる */
-export const createTab = (title: string): Promise<{ id: TabId; title: string }> => invoke("create_tab", { title });
+/** Rust が名前と id を決めてタブを作る */
+export const createTab = (): Promise<{ id: TabId; title: string }> => invoke("create_tab");
 
 export type RenameTabResult = { kind: "ok"; title: string } | { kind: "missing" } | { kind: "empty" } | { kind: "duplicate" };
 
@@ -32,8 +35,8 @@ export const renameTab = async (tabId: TabId, title: string): Promise<RenameTabR
   }
 };
 
-/** タブの監視パターンと閉じた履歴を消す */
-export const closeTab = (tabId: TabId): Promise<void> => invoke("close_tab", { tabId });
+/** タブを閉じ、監視パターンと閉じた履歴を消す。`activeTabId` は閉じた後に選択するタブ */
+export const closeTab = (tabId: TabId, activeTabId: TabId): Promise<void> => invoke("close_tab", { tabId, activeTabId });
 
 export const saveSession = (session: SessionPayload): Promise<void> => invoke("save_session", { ...session });
 
@@ -46,7 +49,17 @@ export const readMarkdown = async (id: FileId): Promise<ReadResult> => {
   }
 };
 
-export type OpenFilesEvent = { files: OpenedFile[]; tabId: TabId; tabTitle: string; select: boolean };
+export type OpenFilesEvent = {
+  files: OpenedFile[];
+  tabId: TabId;
+  tabTitle: string;
+  select: boolean;
+  /** 通知の元になった起動の argv と cwd。監視パターンによる自動追加では null */
+  launch: [argv: string[], cwd: string] | null;
+};
+
+/** 通知が届く前に追加先のタブを閉じた起動を、Rust でもう一度処理する */
+export const relaunch = (launch: NonNullable<OpenFilesEvent["launch"]>): Promise<OpenFilesEvent | null> => invoke("relaunch", { launch });
 
 export type ReadBytesResult = { kind: "ok"; bytes: Uint8Array } | { kind: "missing" } | { kind: "failed"; message: string };
 
