@@ -9,10 +9,11 @@ import { TabBar } from "./components/TabBar";
 import { VIEWER_SCROLL_ID } from "./components/TocPanel";
 import { Viewer } from "./components/Viewer";
 import type { FileId, OpenedFile, TabId } from "./domain/types";
-import { closeFiles, closeTab, getStartup, onFileChanged, onOpenFiles, openPaths, readBytes, readMarkdown, saveSession } from "./lib/ipc";
+import { closeFiles, closeTab, createTab, getStartup, onFileChanged, onOpenFiles, openPaths, readBytes, readMarkdown, renameTab, saveSession } from "./lib/ipc";
 import { toSessionPayload } from "./lib/session";
 import { useScrollMemory } from "./lib/scrollMemory";
 import { useSettings } from "./lib/settings";
+import { checkTabTitle, nextTabName } from "./lib/tabTitle";
 import { useTheme } from "./lib/theme";
 import { initialState, reducer } from "./state/reducer";
 
@@ -73,17 +74,20 @@ export const App = () => {
   }, []);
 
   const openFiles = useCallback(
-    (files: OpenedFile[], tabId: TabId, select = true) => {
+    (files: OpenedFile[], tabId: TabId, { select = true, title }: { select?: boolean; title?: string } = {}) => {
       if (files.length === 0) return;
       track(files);
-      dispatch({ type: "filesOpened", files, tabId, select });
+      dispatch({ type: "filesOpened", files, tabId, title, select });
       for (const file of files) void load(file.id);
     },
     [load, track],
   );
 
   const pendingOpens = useRef(new Map<TabId, Set<Promise<OpenedFile[]>>>());
-  const closingTabs = useRef(new Set<TabId>());
+  // 閉じる処理中のタブの id と title。Rust が閉じ終えるまで、どちらも新しいタブの名前に使わない
+  const closingTabs = useRef(new Map<TabId, string>());
+  // 閉じたタブ。閉じる前に発行された open-files が後から届いても、タブを復活させない
+  const closedTabs = useRef(new Set<TabId>());
   const openIntoTab = useCallback(
     async (baseDir: string, paths: string[], recursive: boolean, tabId: TabId, select = true) => {
       if (closingTabs.current.has(tabId)) return null;
@@ -97,7 +101,7 @@ export const App = () => {
       try {
         const files = await request;
         if (closingTabs.current.has(tabId)) return null;
-        openFiles(files, tabId, select);
+        openFiles(files, tabId, { select });
         return files;
       } finally {
         pending.delete(request);
@@ -127,10 +131,10 @@ export const App = () => {
     const setup = async () => {
       await register("ファイルを開くイベントの登録", () =>
         onOpenFiles((event) => {
-          if (closingTabs.current.has(event.tabId)) return;
+          if (closingTabs.current.has(event.tabId) || closedTabs.current.has(event.tabId)) return;
           track(event.files);
           // --tab だけを指定した起動など、ファイルが空でもタブの作成と選択は反映する
-          dispatch({ type: "filesOpened", files: event.files, tabId: event.tabId, select: event.select });
+          dispatch({ type: "filesOpened", files: event.files, tabId: event.tabId, title: event.tabTitle, select: event.select });
           for (const file of event.files) void load(file.id);
         }),
       );
@@ -169,8 +173,8 @@ export const App = () => {
         track(startup.files);
         dispatch({ type: "sessionRestored", tabs: startup.tabs, activeTabId: startup.activeTabId, files: startup.files });
         for (const file of startup.files) void load(file.id);
-        if (startup.cliFiles.length > 0) openFiles(startup.cliFiles, startup.cliTab);
-        else if (startup.cliTab !== startup.activeTabId) dispatch({ type: "tabCreated", id: startup.cliTab });
+        if (startup.cliFiles.length > 0) openFiles(startup.cliFiles, startup.cliTab, { title: startup.cliTabTitle });
+        else if (startup.cliTab !== startup.activeTabId) dispatch({ type: "tabCreated", id: startup.cliTab, title: startup.cliTabTitle });
         setRestored(true);
       } catch (error) {
         // restored は false のままにする。空の状態で保存済みセッションを上書きしないため
@@ -272,29 +276,59 @@ export const App = () => {
     await closeFiles(tabId, ids);
   }, []);
 
-  // タブ一覧に反映されるまで名前を予約する
-  const pendingTabIds = useRef(new Set<TabId>());
+  // 作成・改名がタブ一覧に反映されるまで名前を予約する
+  const pendingNames = useRef(new Set<string>());
   useEffect(() => {
-    for (const { id } of state.tabs) pendingTabIds.current.delete(id);
+    for (const { title } of state.tabs) pendingNames.current.delete(title);
   }, [state.tabs]);
 
   const reserveTabId = useCallback((): TabId => {
-    const { tabs } = stateRef.current;
-    const used = new Set([...pendingTabIds.current, ...tabs.flatMap(({ id, title }) => [id, title])]);
-    let n = tabs.length + 1;
-    while (used.has(`タブ ${n}`) || closingTabs.current.has(`タブ ${n}` as TabId)) n += 1;
-    const id = `タブ ${n}` as TabId;
-    pendingTabIds.current.add(id);
-    return id;
+    const name = nextTabName(stateRef.current.tabs, [...pendingNames.current, ...[...closingTabs.current].flat()]);
+    pendingNames.current.add(name);
+    return name as TabId;
   }, []);
 
-  const addTab = useCallback(() => {
-    dispatch({ type: "tabCreated", id: reserveTabId() });
+  const addTab = useCallback(async () => {
+    const name = reserveTabId();
+    try {
+      // 先に Rust へ登録し、表示した時点で `--tab` がこのタブに解決されるようにする
+      const { id, title } = await createTab(name);
+      dispatch({ type: "tabCreated", id, title });
+    } catch (error) {
+      pendingNames.current.delete(name);
+      setAppError(`タブを追加できませんでした: ${errorMessage(error)}`);
+    }
   }, [reserveTabId]);
+
+  const rename = useCallback(async (id: TabId, input: string) => {
+    if (closingTabs.current.has(id)) return;
+    const check = checkTabTitle(stateRef.current.tabs, id, input);
+    const rejectDuplicate = (title: string) => setAppError(`タブ名「${title}」は別のタブで使われているため、変更しませんでした。`);
+    if (check.kind === "duplicate") rejectDuplicate(check.title);
+    if (check.kind !== "ok") return;
+    const { title } = check;
+    if (pendingNames.current.has(title)) {
+      rejectDuplicate(title);
+      return;
+    }
+    pendingNames.current.add(title);
+    try {
+      // `--tab` は Rust が持つ title で解決するため、Rust で確定した title を表示に反映する
+      const result = await renameTab(id, title);
+      if (result.kind === "ok") dispatch({ type: "tabRenamed", id, title: result.title });
+      else if (result.kind === "duplicate") rejectDuplicate(title);
+    } catch (error) {
+      setAppError(`タブ名を変更できませんでした: ${errorMessage(error)}`);
+    } finally {
+      pendingNames.current.delete(title);
+    }
+  }, []);
 
   const openFromSidebar = useCallback(
     async (paths: string[], existingTabId?: TabId) => {
       const tabId = existingTabId ?? reserveTabId();
+      // 閉じたタブと同じ id で作り直す場合は、以後の open-files を受け取る
+      if (existingTabId === undefined) closedTabs.current.delete(tabId);
       const action = existingTabId === undefined ? "新規タブで開く" : "別のタブへ追加";
       let opened = false;
       try {
@@ -306,7 +340,7 @@ export const App = () => {
       } catch (error) {
         if (!closingTabs.current.has(tabId)) setAppError(`${action}: ${errorMessage(error)}`);
       } finally {
-        if (existingTabId === undefined && !opened) pendingTabIds.current.delete(tabId);
+        if (existingTabId === undefined && !opened) pendingNames.current.delete(tabId);
       }
     },
     [openIntoTab, reserveTabId],
@@ -314,8 +348,10 @@ export const App = () => {
 
   const removeTab = useCallback(async (id: TabId) => {
     // 最後の1つは閉じない (reducer も同じ判定)
-    if (stateRef.current.tabs.length <= 1 || closingTabs.current.has(id)) return;
-    closingTabs.current.add(id);
+    const { tabs } = stateRef.current;
+    const target = tabs.find((candidate) => candidate.id === id);
+    if (target === undefined || tabs.length <= 1 || closingTabs.current.has(id)) return;
+    closingTabs.current.set(id, target.title);
     dispatch({ type: "tabClosed", id });
 
     try {
@@ -323,6 +359,7 @@ export const App = () => {
       const pending = pendingOpens.current.get(id);
       if (pending !== undefined) await Promise.allSettled(pending);
       await closeTab(id);
+      closedTabs.current.add(id);
     } catch (error) {
       setAppError(`タブを閉じられませんでした: ${errorMessage(error)}`);
     } finally {
@@ -355,6 +392,7 @@ export const App = () => {
           activeTabId={state.activeTabId}
           onSelect={(id) => dispatch({ type: "tabSelected", id })}
           onClose={(id) => void removeTab(id)}
+          onRename={(id, title) => void rename(id, title)}
         />
         <header className="flex items-center justify-between border-b border-neutral-200 px-4 py-2 text-sm dark:border-neutral-800">
           <div className="mr-4 flex min-w-0 items-center gap-2">
@@ -380,7 +418,7 @@ export const App = () => {
               onToggleRaw={() => setRaw((current) => !current)}
               markdown={activeEntry?.status === "loaded" ? activeEntry.content : null}
             />
-            <button type="button" onClick={addTab} title="タブを追加" className="rounded px-2 py-1 hover:bg-neutral-200 dark:hover:bg-neutral-800">
+            <button type="button" onClick={() => void addTab()} title="タブを追加" className="rounded px-2 py-1 hover:bg-neutral-200 dark:hover:bg-neutral-800">
               ＋タブ
             </button>
             <button type="button" onClick={cycle} className="rounded px-2 py-1 hover:bg-neutral-200 dark:hover:bg-neutral-800">

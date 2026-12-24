@@ -1,9 +1,11 @@
-//! タブごとのファイル所属・監視パターン・閉じた履歴。
+//! タブの名前と、タブごとのファイル所属・監視パターン・閉じた履歴。
 //!
+//! 所属・パターン・履歴は、作成後に変わらない id をキーにする。表示名 (title) は変更でき、`--tab` の解決に使う。
 //! ファイルの実体 (`Registry`) はタブに依存せず1つで、どのタブも持たなくなったときだけ解放する。
 //! 監視パターンと閉じた履歴はタブ単位で持ち、タブを閉じると一緒に消える。
 
 use crate::pattern::WatchPattern;
+use serde::Serialize;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
@@ -13,8 +15,28 @@ type Key = (String, PathBuf);
 /// 超えたら古いものから捨てる (捨てたファイルは監視パターンが再び開きうる)
 pub const MAX_CLOSED_FILES: usize = 1000;
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TabRef {
+    pub id: String,
+    pub title: String,
+}
+
+#[derive(Serialize, Clone, Copy, Debug, PartialEq, Eq)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum RenameError {
+    /// タブがない (名前の変更中に閉じられた場合など)
+    Missing,
+    Empty,
+    /// 別のタブが同じ title を使っている
+    Duplicate,
+}
+
 #[derive(Default)]
 pub struct Tabs {
+    /// 開いているタブ。title は重複しない
+    open: Vec<TabRef>,
+    /// 閉じたタブの id。`--tab` で作るタブに再利用すると、フロントに届いていない古いタブ宛ての通知と区別できない
+    retired: HashSet<String>,
     /// タブが持つファイル
     members: HashSet<Key>,
     /// タブで閉じたファイルと、閉じた順の通し番号。そのタブの監視パターンが再度開かないようにする
@@ -27,7 +49,112 @@ fn key(tab: &str, path: &Path) -> Key {
     (tab.to_string(), path.to_path_buf())
 }
 
+/// `base` が使えなければ `base-2` から順に、`taken` でない名前を返す。
+fn numbered(base: &str, taken: impl Fn(&str) -> bool) -> String {
+    (2..)
+        .map(|n| format!("{base}-{n}"))
+        .find(|name| !taken(name))
+        .expect("使用済みの名前は有限")
+}
+
 impl Tabs {
+    pub fn first(&self) -> Option<TabRef> {
+        self.open.first().cloned()
+    }
+
+    pub fn get(&self, id: &str) -> Option<TabRef> {
+        self.open.iter().find(|tab| tab.id == id).cloned()
+    }
+
+    fn has_title(&self, title: &str) -> bool {
+        self.open.iter().any(|tab| tab.title == title)
+    }
+
+    fn is_id_used(&self, id: &str) -> bool {
+        self.retired.contains(id) || self.open.iter().any(|tab| tab.id == id)
+    }
+
+    /// タブの一覧にない id で残っている、監視パターンや閉じた履歴の持ち主か。
+    fn has_records(&self, id: &str) -> bool {
+        self.patterns.iter().any(|pattern| pattern.tab == id)
+            || self.members.iter().any(|(tab, _)| tab == id)
+            || self.closed.keys().any(|(tab, _)| tab == id)
+    }
+
+    fn push(&mut self, id: &str, title: String) -> TabRef {
+        self.retired.remove(id);
+        let tab = TabRef {
+            id: id.to_string(),
+            title,
+        };
+        self.open.push(tab.clone());
+        tab
+    }
+
+    /// `id` のタブを返す。なければ `title` で作る。
+    /// `title` が空なら id を、別のタブが使っていれば番号を付けた名前を title にする。
+    pub fn ensure(&mut self, id: &str, title: &str) -> TabRef {
+        if let Some(tab) = self.get(id) {
+            return tab;
+        }
+        let title = match title.trim() {
+            "" => id,
+            title => title,
+        };
+        let title = if self.has_title(title) {
+            numbered(title, |name| self.has_title(name))
+        } else {
+            title.to_string()
+        };
+        self.push(id, title)
+    }
+
+    /// フロントが決めた id のタブを返す。なければ title = id で作る。id が別のタブの title なら None。
+    pub fn ensure_named_by_id(&mut self, id: &str) -> Option<TabRef> {
+        if let Some(tab) = self.get(id) {
+            return Some(tab);
+        }
+        (!self.has_title(id)).then(|| self.push(id, id.to_string()))
+    }
+
+    /// title が `name` のタブを返す。なければ作る。
+    /// id は `name` と同じにし、改名したタブや閉じたタブが使っていれば重複しないものを割り当てる。
+    pub fn resolve_title(&mut self, name: &str) -> TabRef {
+        if let Some(tab) = self.open.iter().find(|tab| tab.title == name) {
+            return tab.clone();
+        }
+        let id = if self.is_id_used(name) {
+            numbered(name, |id| {
+                self.is_id_used(id) || self.has_title(id) || self.has_records(id)
+            })
+        } else {
+            name.to_string()
+        };
+        self.push(&id, name.to_string())
+    }
+
+    /// title だけを変える。戻り値は、前後の空白を除いた title。
+    pub fn rename(&mut self, id: &str, title: &str) -> Result<String, RenameError> {
+        let title = title.trim();
+        let index = self
+            .open
+            .iter()
+            .position(|tab| tab.id == id)
+            .ok_or(RenameError::Missing)?;
+        if title.is_empty() {
+            return Err(RenameError::Empty);
+        }
+        if self
+            .open
+            .iter()
+            .any(|tab| tab.id != id && tab.title == title)
+        {
+            return Err(RenameError::Duplicate);
+        }
+        self.open[index].title = title.to_string();
+        Ok(title.to_string())
+    }
+
     /// 古い順に渡す。上限を超えた分は古いものから捨てる。
     pub fn restore_closed(&mut self, closed: impl IntoIterator<Item = (String, PathBuf)>) {
         for key in closed {
@@ -117,8 +244,10 @@ impl Tabs {
         !self.is_referenced(path)
     }
 
-    /// タブのパターンと履歴を消す。戻り値は、消したパターンと、どのタブも持たなくなったファイル。
+    /// タブを一覧から外し、パターンと履歴を消す。戻り値は、消したパターンと、どのタブも持たなくなったファイル。
     pub fn close_tab(&mut self, tab: &str) -> (Vec<WatchPattern>, Vec<PathBuf>) {
+        self.open.retain(|open| open.id != tab);
+        self.retired.insert(tab.to_string());
         let (removed, kept): (Vec<_>, Vec<_>) = std::mem::take(&mut self.patterns)
             .into_iter()
             .partition(|pattern| pattern.tab == tab);
@@ -173,6 +302,83 @@ mod tests {
             glob: None,
             tab: String::new(),
         }
+    }
+
+    fn tab(id: &str, title: &str) -> TabRef {
+        TabRef {
+            id: id.into(),
+            title: title.into(),
+        }
+    }
+
+    #[test]
+    fn title_resolves_to_the_same_tab_until_renamed() {
+        let mut tabs = Tabs::default();
+        assert_eq!(tabs.resolve_title("spec"), tab("spec", "spec"));
+        assert_eq!(tabs.resolve_title("spec"), tab("spec", "spec"));
+        assert_eq!(tabs.rename("spec", " design "), Ok("design".into()));
+        assert_eq!(tabs.resolve_title("design"), tab("spec", "design"));
+        // 改名前の名前は、id が衝突しない新しいタブになる
+        assert_eq!(tabs.resolve_title("spec"), tab("spec-2", "spec"));
+        assert_eq!(tabs.resolve_title("spec"), tab("spec-2", "spec"));
+        // 割り当てた id を名前に指定しても、そのタブには解決しない
+        assert_eq!(tabs.resolve_title("spec-2"), tab("spec-2-2", "spec-2"));
+        assert_eq!(tabs.open.len(), 3);
+    }
+
+    #[test]
+    fn numbered_id_skips_titles_and_leftover_records() {
+        let mut tabs = Tabs::default();
+        tabs.ensure("spec", "design");
+        tabs.ensure("other", "spec-2");
+        tabs.add_pattern("spec-3", pattern("/d"));
+        assert_eq!(tabs.resolve_title("spec"), tab("spec-4", "spec"));
+    }
+
+    #[test]
+    fn rename_rejects_empty_duplicate_and_missing() {
+        let mut tabs = Tabs::default();
+        tabs.ensure("a", "a");
+        tabs.ensure("b", "b");
+        assert_eq!(tabs.rename("a", " \t"), Err(RenameError::Empty));
+        assert_eq!(tabs.rename("a", " b "), Err(RenameError::Duplicate));
+        assert_eq!(tabs.rename("x", "c"), Err(RenameError::Missing));
+        assert_eq!(tabs.rename("a", "a"), Ok("a".into()));
+        assert_eq!(tabs.open, vec![tab("a", "a"), tab("b", "b")]);
+    }
+
+    #[test]
+    fn rename_keeps_patterns_and_closed_history() {
+        let mut tabs = Tabs::default();
+        tabs.resolve_title("spec");
+        tabs.add_pattern("spec", pattern("/d"));
+        tabs.close_file("spec", Path::new("/d/closed.md"));
+        tabs.rename("spec", "design").unwrap();
+        let added = tabs.pending_additions(&["/d/closed.md".into(), "/d/new.md".into()]);
+        assert_eq!(added, vec![("spec".to_string(), "/d/new.md".into())]);
+    }
+
+    #[test]
+    fn closed_tab_releases_its_title_but_not_its_id() {
+        let mut tabs = Tabs::default();
+        tabs.ensure("spec", "design");
+        tabs.close_tab("spec");
+        assert_eq!(tabs.rename("spec", "x"), Err(RenameError::Missing));
+        assert_eq!(tabs.resolve_title("design"), tab("design", "design"));
+        assert_eq!(tabs.resolve_title("spec"), tab("spec-2", "spec"));
+    }
+
+    #[test]
+    fn ensure_keeps_titles_unique_and_non_empty() {
+        let mut tabs = Tabs::default();
+        assert_eq!(tabs.ensure("a", " x "), tab("a", "x"));
+        assert_eq!(tabs.ensure("b", "x"), tab("b", "x-2"));
+        assert_eq!(tabs.ensure("c", " "), tab("c", "c"));
+        assert_eq!(tabs.ensure("a", "ignored"), tab("a", "x"));
+        // フロントが決めた id は、別のタブの title と重複すると使えない
+        assert_eq!(tabs.ensure_named_by_id("x"), None);
+        assert_eq!(tabs.ensure_named_by_id("d"), Some(tab("d", "d")));
+        assert_eq!(tabs.ensure_named_by_id("a"), Some(tab("a", "x")));
     }
 
     #[test]

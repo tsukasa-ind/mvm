@@ -9,12 +9,28 @@ type ReadErrorPayload = { kind: "missing" } | { kind: "failed"; message: string 
 
 export const getStartup = (): Promise<Startup> => invoke("get_startup");
 
-/** `recursive` はディレクトリを Markdown ファイルに展開するときの再帰指定 */
+/** `recursive` はディレクトリを Markdown ファイルに展開するときの再帰指定。`tabId` のタブがなければ同じ名前で作る */
 export const openPaths = (baseDir: string, paths: string[], recursive: boolean, tabId: TabId): Promise<OpenedFile[]> =>
   invoke("open_paths", { baseDir, paths, recursive, tabId });
 
 /** タブからファイルを外す。どのタブも持たなくなったときだけ、Rust が登録と監視を解除する */
 export const closeFiles = (tabId: TabId, ids: FileId[]): Promise<void> => invoke("close_files", { tabId, ids });
+
+/** `title` のタブを返す。なければ Rust が作り、`--tab` で作る場合と同じ規則で id を割り当てる */
+export const createTab = (title: string): Promise<{ id: TabId; title: string }> => invoke("create_tab", { title });
+
+export type RenameTabResult = { kind: "ok"; title: string } | { kind: "missing" } | { kind: "empty" } | { kind: "duplicate" };
+
+/** タブの title を変える。id は変わらない */
+export const renameTab = async (tabId: TabId, title: string): Promise<RenameTabResult> => {
+  try {
+    return { kind: "ok", title: await invoke<string>("rename_tab", { tabId, title }) };
+  } catch (error) {
+    const kind = (error as { kind?: unknown } | null)?.kind;
+    if (kind === "missing" || kind === "empty" || kind === "duplicate") return { kind };
+    throw error;
+  }
+};
 
 /** タブの監視パターンと閉じた履歴を消す */
 export const closeTab = (tabId: TabId): Promise<void> => invoke("close_tab", { tabId });
@@ -30,7 +46,7 @@ export const readMarkdown = async (id: FileId): Promise<ReadResult> => {
   }
 };
 
-export type OpenFilesEvent = { files: OpenedFile[]; tabId: TabId; select: boolean };
+export type OpenFilesEvent = { files: OpenedFile[]; tabId: TabId; tabTitle: string; select: boolean };
 
 export type ReadBytesResult = { kind: "ok"; bytes: Uint8Array } | { kind: "missing" } | { kind: "failed"; message: string };
 

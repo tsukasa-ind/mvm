@@ -20,6 +20,12 @@ pub struct ParsedArgs {
     pub targets: Vec<String>,
 }
 
+/// タブの title と同じく前後の空白を除く。空なら指定なしとして扱う。
+fn tab_name(value: &str) -> Option<String> {
+    let name = value.trim();
+    (!name.is_empty()).then(|| name.to_string())
+}
+
 /// argv (先頭はプログラム名) を解釈する。未知のフラグは無視する (GTK 等が付与するものを拒否しないため)。
 pub fn parse_args(args: &[String]) -> ParsedArgs {
     let mut parsed = ParsedArgs::default();
@@ -28,11 +34,8 @@ pub fn parse_args(args: &[String]) -> ParsedArgs {
         match arg.as_str() {
             "-R" | "--recursive" => parsed.options.recursive = true,
             "-w" | "--watch" => parsed.options.watch = true,
-            "-t" | "--tab" => parsed.tab = rest.next().cloned().filter(|name| !name.is_empty()),
-            flag if flag.starts_with("--tab=") => {
-                parsed.tab =
-                    Some(flag["--tab=".len()..].to_string()).filter(|name| !name.is_empty());
-            }
+            "-t" | "--tab" => parsed.tab = rest.next().and_then(|name| tab_name(name)),
+            flag if flag.starts_with("--tab=") => parsed.tab = tab_name(&flag["--tab=".len()..]),
             flag if flag.starts_with('-') => {}
             target => parsed.targets.push(target.to_string()),
         }
@@ -236,6 +239,12 @@ mod tests {
         // 値のない --tab と空の名前は、指定なしとして扱う
         assert_eq!(parse_args(&args(&["mvm", "a.md", "--tab"])).tab, None);
         assert_eq!(parse_args(&args(&["mvm", "--tab=", "a.md"])).tab, None);
+        // タブの title と同じく前後の空白を除く
+        assert_eq!(
+            parse_args(&args(&["mvm", "-t", " my spec "])).tab,
+            Some("my spec".to_string())
+        );
+        assert_eq!(parse_args(&args(&["mvm", "-t", "  "])).tab, None);
     }
 
     #[test]
