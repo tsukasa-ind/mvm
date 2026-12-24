@@ -26,6 +26,7 @@ import {
   renameTab,
   saveSession,
 } from "./lib/ipc";
+import { createRestoreGate } from "./lib/restoreGate";
 import { type SessionSnapshot, needsSave, toSessionPayload } from "./lib/session";
 import { useScrollMemory } from "./lib/scrollMemory";
 import { useSettings } from "./lib/settings";
@@ -124,6 +125,8 @@ export const App = () => {
     [closingTabs, openFiles],
   );
 
+  // effect ではなくコンポーネントごとに持つ。StrictMode の再マウントの前に届いた通知も、再マウント後の復元を待って反映する
+  const [restoreGate] = useState(createRestoreGate);
   useEffect(() => {
     let disposed = false;
     const unlisteners: Array<() => void> = [];
@@ -145,7 +148,7 @@ export const App = () => {
       await register("ファイルを開くイベントの登録", () =>
         onOpenFiles(async (event) => {
           try {
-            await receiveOpenFiles(event);
+            await restoreGate.run(() => receiveOpenFiles(event));
           } catch (error) {
             setAppError(`ファイルを開けません: ${errorMessage(error)}`);
           }
@@ -191,6 +194,8 @@ export const App = () => {
         // restored は false のままにする。空の状態で保存済みセッションを上書きしないため
         errors.push(`セッションの復元: ${errorMessage(error)}`);
       }
+      // 復元に失敗しても、待たせた通知は反映する。破棄済みなら、再マウント後の復元が開く
+      if (!disposed) restoreGate.open();
     };
     void setup().finally(() => {
       if (!disposed && errors.length > 0) setAppError(`起動処理の一部に失敗しました。\n${errors.join("\n")}`);
@@ -200,7 +205,7 @@ export const App = () => {
       disposed = true;
       for (const unlisten of unlisteners) unlisten();
     };
-  }, [load, openIntoTab, receiveOpenFiles, track]);
+  }, [load, openIntoTab, receiveOpenFiles, restoreGate, track]);
 
   const lastSaved = useRef<SessionSnapshot | null>(null);
   useEffect(() => {
