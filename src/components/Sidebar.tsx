@@ -97,19 +97,7 @@ const FileRow = ({ entry, active, depth, onSelect, onClose, onContextMenu }: Row
   </li>
 );
 
-export const Sidebar = ({
-  tab,
-  otherTabs,
-  onAddToTab,
-  onOpenInNewTab,
-  files,
-  onSelect,
-  onClose,
-  onOpenFiles,
-  onOpenFolder,
-  open,
-  onRequestOpen,
-}: Props) => {
+export const Sidebar = ({ tab, otherTabs, onAddToTab, onOpenInNewTab, files, onSelect, onClose, onOpenFiles, onOpenFolder, open, onRequestOpen }: Props) => {
   const [view, setView] = useState<ViewMode>(readViewMode);
   const [query, setQuery] = useState("");
   const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(new Set());
