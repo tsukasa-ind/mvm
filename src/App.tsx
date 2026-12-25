@@ -26,7 +26,8 @@ import {
   renameTab,
   saveSession,
 } from "./lib/ipc";
-import { toSessionPayload } from "./lib/session";
+import { createRestoreGate } from "./lib/restoreGate";
+import { type SessionSnapshot, needsSave, toSessionPayload } from "./lib/session";
 import { useScrollMemory } from "./lib/scrollMemory";
 import { useSettings } from "./lib/settings";
 import { checkTabTitle } from "./lib/tabTitle";
@@ -44,6 +45,8 @@ export const App = () => {
   const { settings, update: updateSettings } = useSettings();
   const [raw, setRaw] = useState(false);
   const [restored, setRestored] = useState(false);
+  // 監視パターンは Rust だけが持ち、増えても state は変わらない。起動を反映するたびに増やして保存を求める
+  const [saveRequest, setSaveRequest] = useState(0);
   const [dragging, setDragging] = useState(false);
   // 文書内検索。focusSeq は Ctrl+F のたびに増やし、開いたままでも入力欄へフォーカスを戻す
   const [find, setFind] = useState({ open: false, focusSeq: 0, query: "" });
@@ -103,7 +106,9 @@ export const App = () => {
   const receiveOpenFiles = useCallback(
     async (received: OpenFilesEvent) => {
       const event = await redirectFromClosedTab(received, closingTabs, relaunch);
-      if (event !== null) openFiles(event.files, event.tabId, { select: event.select, title: event.tabTitle });
+      if (event === null) return;
+      openFiles(event.files, event.tabId, { select: event.select, title: event.tabTitle });
+      if (event.launch !== null) setSaveRequest((current) => current + 1);
     },
     [closingTabs, openFiles],
   );
@@ -120,6 +125,8 @@ export const App = () => {
     [closingTabs, openFiles],
   );
 
+  // effect ではなくコンポーネントごとに持つ。StrictMode の再マウントの前に届いた通知も、再マウント後の復元を待って反映する
+  const [restoreGate] = useState(createRestoreGate);
   useEffect(() => {
     let disposed = false;
     const unlisteners: Array<() => void> = [];
@@ -141,7 +148,7 @@ export const App = () => {
       await register("ファイルを開くイベントの登録", () =>
         onOpenFiles(async (event) => {
           try {
-            await receiveOpenFiles(event);
+            await restoreGate.run(() => receiveOpenFiles(event));
           } catch (error) {
             setAppError(`ファイルを開けません: ${errorMessage(error)}`);
           }
@@ -187,6 +194,8 @@ export const App = () => {
         // restored は false のままにする。空の状態で保存済みセッションを上書きしないため
         errors.push(`セッションの復元: ${errorMessage(error)}`);
       }
+      // 復元に失敗しても、待たせた通知は反映する。破棄済みなら、再マウント後の復元が開く
+      if (!disposed) restoreGate.open();
     };
     void setup().finally(() => {
       if (!disposed && errors.length > 0) setAppError(`起動処理の一部に失敗しました。\n${errors.join("\n")}`);
@@ -196,21 +205,19 @@ export const App = () => {
       disposed = true;
       for (const unlisten of unlisteners) unlisten();
     };
-  }, [load, openIntoTab, receiveOpenFiles, track]);
+  }, [load, openIntoTab, receiveOpenFiles, restoreGate, track]);
 
-  // 復元が終わる前に保存すると、保存済みセッションを空の状態で上書きしてしまう
-  const lastSaved = useRef("");
+  const lastSaved = useRef<SessionSnapshot | null>(null);
   useEffect(() => {
-    if (!restored) return;
     const payload = toSessionPayload(state);
-    const serialized = JSON.stringify(payload);
-    if (serialized === lastSaved.current) return;
+    const snapshot = { serialized: JSON.stringify(payload), request: saveRequest };
+    if (!needsSave(restored, snapshot, lastSaved.current)) return;
     const timer = setTimeout(() => {
-      lastSaved.current = serialized;
+      lastSaved.current = snapshot;
       void saveSession(payload);
     }, SESSION_SAVE_DELAY_MS);
     return () => clearTimeout(timer);
-  }, [state, restored]);
+  }, [state, restored, saveRequest]);
 
   const openRelative = useCallback(
     async (baseDir: string, path: string) => {
